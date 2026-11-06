@@ -23,7 +23,7 @@ jobs:
   release:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # build number = commit count
 
@@ -98,7 +98,7 @@ jobs:
     needs: release
     runs-on: macos-26   # Xcode 26: App Store Connect requires a current SDK for uploads
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # build number = commit count
 
