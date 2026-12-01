@@ -59,12 +59,8 @@ public enum ActivityLog {
             let offset = size > UInt64(maxBytes) ? size - UInt64(maxBytes) : 0
             try handle.seek(toOffset: offset)
             guard let data = try handle.readToEnd() else { return [] }
-            var text = String(decoding: data, as: UTF8.self)
-            if offset > 0 {   // the cut probably fell inside a line
-                guard let nl = text.firstIndex(of: "\n") else { return [] }
-                text = String(text[text.index(after: nl)...])
-            }
-            return parse(text)
+            // a line cut by the offset has fewer than four fields or a broken timestamp, so parse skips it
+            return parse(String(decoding: data, as: UTF8.self))
         } catch {
             return []
         }

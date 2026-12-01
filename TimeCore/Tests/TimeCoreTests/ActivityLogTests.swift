@@ -34,14 +34,15 @@ final class ActivityLogTests: XCTestCase {
         XCTAssertEqual(ActivityLog.read(at: URL(fileURLWithPath: "/nonexistent/prompt-activity.tsv")), [])
     }
 
-    func testReadDropsPartialFirstLine() throws {
+    func testReadSkipsPartialFirstLine() throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).tsv")
         defer { try? FileManager.default.removeItem(at: url) }
         let line = "2026-12-01T10:27:59Z\t/w/scm\tmain\tgit@github.com:artnim/AltensoSCM.git\n"
+        let size = line.utf8.count
         try String(repeating: line, count: 10).write(to: url, atomically: true, encoding: .utf8)
-        // 2.5 lines from the end: the cut falls inside a timestamp-less remainder of a line
-        let lines = ActivityLog.read(at: url, maxBytes: line.utf8.count * 2 + line.utf8.count / 2)
-        XCTAssertEqual(lines.count, 2)
-        XCTAssertEqual(ActivityLog.read(at: url).count, 10)   // smaller than the limit: nothing dropped
+        XCTAssertEqual(ActivityLog.read(at: url, maxBytes: size * 2 + size / 2).count, 2)   // cut inside the remote URL
+        XCTAssertEqual(ActivityLog.read(at: url, maxBytes: size * 2 + 60).count, 2)         // cut inside the timestamp
+        XCTAssertEqual(ActivityLog.read(at: url, maxBytes: size * 2).count, 2)              // cut on a line boundary
+        XCTAssertEqual(ActivityLog.read(at: url).count, 10)                                 // smaller than the limit
     }
 }
