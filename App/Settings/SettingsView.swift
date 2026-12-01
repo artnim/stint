@@ -17,7 +17,7 @@ struct GeneralSettingsTab: View {
     @Environment(AppState.self) private var state
     @State private var name = ""
     @State private var dbMessage = ""
-    @State private var nudges = false
+    @State private var nudges = UserDefaults.standard.bool(forKey: NudgeController.enabledKey)
     private var nudgeController: NudgeController { .shared }
 
     var body: some View {
@@ -46,7 +46,7 @@ struct GeneralSettingsTab: View {
                 VStack(alignment: .leading) {
                     Toggle("Nudge me from Claude Code activity", isOn: $nudges)
                         .onChange(of: nudges) { Task { await nudgeController.setEnabled(nudges) } }
-                    if nudgeController.permissionDenied {
+                    if nudges && nudgeController.permissionDenied {
                         Text("Notifications are turned off for Stint in System Settings.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -56,7 +56,7 @@ struct GeneralSettingsTab: View {
         .padding()
         .onAppear {
             name = state.userName
-            nudges = UserDefaults.standard.bool(forKey: NudgeController.enabledKey)
+            Task { await nudgeController.refreshPermission() }
         }
     }
 

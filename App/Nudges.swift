@@ -17,6 +17,7 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var silencedUntil: [String: Date] = [:]   // in memory: a relaunch clears it
     @ObservationIgnored private var pendingSince = Date()
+    @ObservationIgnored private var pendingToken = ""   // ties a banner to the nudge it was posted for
     private var center: UNUserNotificationCenter { .current() }
 
     func start(state: AppState, logURL: URL = NudgeController.defaultLogURL) {
@@ -26,22 +27,26 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
         Task { await refreshPermission() }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+            Task { @MainActor in await self?.tick() }
         }
     }
 
     func setEnabled(_ on: Bool) async {
         UserDefaults.standard.set(on, forKey: Self.enabledKey)
+        if !on { clearPending() }
         if on { _ = try? await center.requestAuthorization(options: [.alert, .sound]) }
         await refreshPermission()
     }
 
-    private func refreshPermission() async {
+    func refreshPermission() async {
         permissionDenied = await center.notificationSettings().authorizationStatus == .denied
     }
 
-    func tick() {
+    func tick() async {
         guard UserDefaults.standard.bool(forKey: Self.enabledKey), let state else { return }
+        let status = await center.notificationSettings().authorizationStatus
+        permissionDenied = status == .denied
+        guard status == .authorized || status == .provisional else { clearPending(); return }
         let now = Date()
         if let pending = state.pendingNudge {
             var resolved = now.timeIntervalSince(pendingSince) > NudgeRules.silence
@@ -59,7 +64,8 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
         silencedUntil[nudge.repoKey] = now.addingTimeInterval(NudgeRules.silence)
         state.pendingNudge = nudge
         pendingSince = now
-        Task { await post(nudge, state: state) }
+        pendingToken = UUID().uuidString
+        await post(nudge, state: state, token: pendingToken)
     }
 
     private func clearPending() {
@@ -67,10 +73,11 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
         center.removeAllDeliveredNotifications()
     }
 
-    private func post(_ nudge: Nudge, state: AppState) async {
+    private func post(_ nudge: Nudge, state: AppState, token: String) async {
         let content = UNMutableNotificationContent()
         content.title = "Stint"
         content.sound = .default
+        content.userInfo = ["token": token]
         let category: UNNotificationCategory
         switch nudge {
         case .noTimer(let repo, _, let issue, _):
@@ -80,17 +87,23 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
             category = UNNotificationCategory(identifier: "nudge.noTimer", actions: [
                 UNNotificationAction(identifier: "start", title: title),
                 UNNotificationAction(identifier: "dismiss", title: "Not now"),
-            ], intentIdentifiers: [])
+            ], intentIdentifiers: [], options: [.customDismissAction])
         case .wrongProject(let running, let repoFullName, let stopAt):
             content.body = "Timer runs on \(state.projectName(running.projectId)), but you are working in \(repoFullName)"
             content.categoryIdentifier = "nudge.wrongProject"
             category = UNNotificationCategory(identifier: "nudge.wrongProject", actions: [
                 UNNotificationAction(identifier: "stop", title: "Stop at \(stopAt.formatted(date: .omitted, time: .shortened))"),
                 UNNotificationAction(identifier: "dismiss", title: "Keep running"),
-            ], intentIdentifiers: [])
+            ], intentIdentifiers: [], options: [.customDismissAction])
         }
         center.setNotificationCategories([category])   // titles are dynamic, so register right before posting
-        try? await center.add(UNNotificationRequest(identifier: "nudge", content: content, trigger: nil))
+        _ = await center.notificationCategories()   // registration is asynchronous; wait for it before add
+        do {
+            try await center.add(UNNotificationRequest(identifier: "nudge", content: content, trigger: nil))
+        } catch {
+            state.pendingNudge = nil
+            silencedUntil[nudge.repoKey] = nil
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
@@ -98,9 +111,13 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let action = response.actionIdentifier
+        let token = response.notification.request.content.userInfo["token"] as? String
         await MainActor.run {
-            guard let state, let pending = state.pendingNudge else { return }
-            if action == "start" || action == "stop" { state.perform { try state.db.apply(pending) } }
+            guard let state, let pending = state.pendingNudge, token == pendingToken else { return }
+            switch (action, pending) {
+            case ("start", .noTimer), ("stop", .wrongProject): state.perform { try state.db.apply(pending) }
+            default: break
+            }
             state.pendingNudge = nil
         }
     }
