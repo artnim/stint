@@ -47,7 +47,7 @@ struct GeneralSettingsTab: View {
                     Toggle("Nudge me from Claude Code activity", isOn: $nudges)
                         .onChange(of: nudges) { Task { await nudgeController.setEnabled(nudges) } }
                     if nudges && nudgeController.permissionDenied {
-                        Text("Notifications are turned off for Stint in System Settings.")
+                        Text("Notifications are not allowed for Stint. Allow them in System Settings → Notifications.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

@@ -61,7 +61,7 @@ public enum NudgeRules {
         // the run may reach back beyond the window
         let all = lines.filter { $0.repoKey == key }
         var start = latest.date
-        for older in all.reversed().drop(while: { $0.date > latest.date }) {
+        for older in all.reversed() {
             guard start.timeIntervalSince(older.date) <= runGap else { break }
             start = older.date
         }

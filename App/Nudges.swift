@@ -25,7 +25,14 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
         self.state = state
         self.logURL = logURL
         center.delegate = self
-        Task { await refreshPermission() }
+        center.removeAllDeliveredNotifications()   // buttons of a banner from before a relaunch do nothing
+        Task {
+            if UserDefaults.standard.bool(forKey: Self.enabledKey),
+               await center.notificationSettings().authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            }
+            await refreshPermission()
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.tick() }
         }
@@ -39,14 +46,15 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func refreshPermission() async {
-        permissionDenied = await center.notificationSettings().authorizationStatus == .denied
+        let status = await center.notificationSettings().authorizationStatus
+        permissionDenied = status != .authorized && status != .provisional
     }
 
     func tick() async {
         guard UserDefaults.standard.bool(forKey: Self.enabledKey), let state else { return }
         let status = await center.notificationSettings().authorizationStatus
-        permissionDenied = status == .denied
-        guard status == .authorized || status == .provisional else { clearPending(); return }
+        permissionDenied = status != .authorized && status != .provisional
+        guard !permissionDenied else { clearPending(); return }
         let now = Date()
         if let pending = state.pendingNudge {
             var resolved = now.timeIntervalSince(pendingSince) > NudgeRules.silence
@@ -80,8 +88,8 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
         content.userInfo = ["token": token]
         let category: UNNotificationCategory
         switch nudge {
-        case .noTimer(let repo, _, let issue, _):
-            content.body = "No timer running — you are working in \(repo.fullName)"
+        case .noTimer(let repo, _, let issue, let startAt):
+            content.body = "No timer running — you are working in \(repo.fullName) since \(startAt.formatted(date: .omitted, time: .shortened))"
             content.categoryIdentifier = "nudge.noTimer"
             let title = issue.map { "Start #\($0.number)" } ?? "Start \(state.projectName(repo.projectId))"
             category = UNNotificationCategory(identifier: "nudge.noTimer", actions: [
@@ -107,7 +115,7 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
-        -> UNNotificationPresentationOptions { [.banner, .sound] }
+        -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let action = response.actionIdentifier

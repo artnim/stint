@@ -92,6 +92,13 @@ final class NudgeRulesTests: XCTestCase {
         XCTAssertNotNil(NudgeRules.evaluate(input(lines, silenced: ["artnim/altensoscm": t(4)], now: 5)))
     }
 
+    func testWrongProjectSilencedRepoDoesNotNudge() {
+        let r = running(project: 10, startedAt: -60)
+        let lines = [line(2, "artnim/artnimio"), line(18, "artnim/artnimio")]
+        XCTAssertNil(NudgeRules.evaluate(input(lines, running: r, silenced: ["artnim/artnimio": t(30)], now: 20)))
+        XCTAssertNotNil(NudgeRules.evaluate(input(lines, running: r, silenced: ["artnim/artnimio": t(19)], now: 20)))
+    }
+
     func testEvaluateSortsAndIgnoresFutureLines() {
         let n = NudgeRules.evaluate(input([line(4, "artnim/AltensoSCM"), line(0, "artnim/AltensoSCM"), line(90, "artnim/AltensoSCM")], now: 5))
         guard case .noTimer(_, _, _, let startAt)? = n else { return XCTFail() }
