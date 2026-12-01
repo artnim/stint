@@ -45,16 +45,17 @@ final class NudgeController: NSObject, UNUserNotificationCenterDelegate {
         await refreshPermission()
     }
 
-    func refreshPermission() async {
+    /// Returns whether a notification can be shown. An open permission prompt is not a denial.
+    @discardableResult
+    func refreshPermission() async -> Bool {
         let status = await center.notificationSettings().authorizationStatus
-        permissionDenied = status != .authorized && status != .provisional
+        permissionDenied = status == .denied
+        return status == .authorized || status == .provisional
     }
 
     func tick() async {
         guard UserDefaults.standard.bool(forKey: Self.enabledKey), let state else { return }
-        let status = await center.notificationSettings().authorizationStatus
-        permissionDenied = status != .authorized && status != .provisional
-        guard !permissionDenied else { clearPending(); return }
+        guard await refreshPermission() else { clearPending(); return }
         let now = Date()
         if let pending = state.pendingNudge {
             var resolved = now.timeIntervalSince(pendingSince) > NudgeRules.silence
