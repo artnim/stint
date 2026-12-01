@@ -59,8 +59,18 @@ final class NudgeApplyTests: XCTestCase {
     }
     func testApplyWrongProjectDoesNothingForAnotherEntry() throws {
         let old = try db.start(description: "x", projectId: repo.projectId, at: t(0))
-        let new = try db.start(description: "y", projectId: repo.projectId, at: t(30))   // stops `old`, starts another
+        let new = try db.start(description: "y", projectId: repo.projectId, at: t(10))   // stops `old`, starts another
         XCTAssertFalse(try db.apply(.wrongProject(running: old, repoFullName: "artnim/artnimio", stopAt: t(20)), at: t(45)))
         XCTAssertEqual(try db.runningEntry()?.uuid, new.uuid)
+        XCTAssertNil(try db.runningEntry()?.endUTC)
+    }
+    func testApplyWrongProjectDoesNothingWhenStopIsNotAfterStart() throws {
+        let r = try db.start(description: "x", projectId: repo.projectId, at: t(20))
+        XCTAssertFalse(try db.apply(.wrongProject(running: r, repoFullName: "artnim/artnimio", stopAt: t(20)), at: t(45)))
+        XCTAssertEqual(try db.runningEntry()?.uuid, r.uuid)
+    }
+    func testApplyNoTimerCapsAFutureStartAtNow() throws {
+        XCTAssertTrue(try db.apply(.noTimer(repo: repo, branch: "main", issue: nil, startAt: t(30)), at: t(12)))
+        XCTAssertEqual(try db.runningEntry()?.startUTC, t(12))
     }
 }
