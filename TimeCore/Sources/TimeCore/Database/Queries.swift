@@ -14,20 +14,59 @@ extension AppDatabase {
         try read { try Entry.filter(Column("endUTC") == nil).filter(Column("deletedAt") == nil).fetchOne($0) }
     }
 
-    /// Stops a running entry (at `now`) and starts a new one.
+    /// Stops a running entry (at `now`) and starts a new one. `startUTC` backdates the new entry; sync stamps stay at `now`.
     @discardableResult
     public func start(description: String, projectId: Int64?, repoId: Int64? = nil,
                       issueNumber: Int? = nil, issueTitle: String? = nil,
-                      tags: [String] = [], at now: Date = Date()) throws -> Entry {
+                      tags: [String] = [], at now: Date = Date(), startUTC: Date? = nil) throws -> Entry {
         try write { db in
-            if var running = try Entry.filter(Column("endUTC") == nil).filter(Column("deletedAt") == nil).fetchOne(db) {
-                running.endUTC = now
+            try startEntry(db, description: description, projectId: projectId, repoId: repoId,
+                           issueNumber: issueNumber, issueTitle: issueTitle, tags: tags, at: now, startUTC: startUTC)
+        }
+    }
+
+    private func startEntry(_ db: Database, description: String, projectId: Int64?, repoId: Int64?,
+                            issueNumber: Int?, issueTitle: String?, tags: [String], at now: Date, startUTC: Date?) throws -> Entry {
+        if var running = try Entry.filter(Column("endUTC") == nil).filter(Column("deletedAt") == nil).fetchOne(db) {
+            running.endUTC = now
+            try db.syncUpdate(&running, deviceId: deviceId, now: now)
+        }
+        var e = Entry(projectId: projectId, description: description, startUTC: startUTC ?? now,
+                      repoId: repoId, issueNumber: issueNumber, issueTitle: issueTitle, tags: tags)
+        try db.syncInsert(&e, deviceId: deviceId, now: now)
+        return e
+    }
+
+    /// End of the latest finished, non-deleted entry.
+    public func latestEndUTC() throws -> Date? {
+        try read { try Entry.filter(Column("deletedAt") == nil).select(max(Column("endUTC")), as: Date.self).fetchOne($0) }
+    }
+
+    /// Carries out the primary button of a nudge. Returns false when the state no longer matches and nothing was written.
+    @discardableResult
+    public func apply(_ nudge: Nudge, at now: Date = Date()) throws -> Bool {
+        try write { db in
+            let running = try Entry.filter(Column("endUTC") == nil).filter(Column("deletedAt") == nil).fetchOne(db)
+            switch nudge {
+            case let .noTimer(repo, branch, issue, startAt):
+                guard running == nil else { return false }
+                let latestEnd = try Entry.filter(Column("deletedAt") == nil).select(max(Column("endUTC")), as: Date.self).fetchOne(db)
+                let startUTC = min(max(startAt, latestEnd ?? startAt), now)
+                if let issue {
+                    _ = try startEntry(db, description: "#\(issue.number): \(issue.title)", projectId: repo.projectId, repoId: repo.id,
+                                       issueNumber: issue.number, issueTitle: issue.title, tags: [], at: now, startUTC: startUTC)
+                } else {
+                    let projectName = try repo.projectId.flatMap { try Project.fetchOne(db, key: $0)?.name } ?? ""
+                    _ = try startEntry(db, description: branch.isEmpty ? projectName : branch, projectId: repo.projectId, repoId: repo.id,
+                                       issueNumber: nil, issueTitle: nil, tags: [], at: now, startUTC: startUTC)
+                }
+                return true
+            case let .wrongProject(expected, _, stopAt):
+                guard var running, running.uuid == expected.uuid, stopAt > running.startUTC else { return false }
+                running.endUTC = stopAt
                 try db.syncUpdate(&running, deviceId: deviceId, now: now)
+                return true
             }
-            var e = Entry(projectId: projectId, description: description, startUTC: now,
-                          repoId: repoId, issueNumber: issueNumber, issueTitle: issueTitle, tags: tags)
-            try db.syncInsert(&e, deviceId: deviceId, now: now)
-            return e
         }
     }
 
