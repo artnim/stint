@@ -17,6 +17,8 @@ struct GeneralSettingsTab: View {
     @Environment(AppState.self) private var state
     @State private var name = ""
     @State private var dbMessage = ""
+    @State private var nudges = UserDefaults.standard.bool(forKey: NudgeController.enabledKey)
+    private var nudgeController: NudgeController { .shared }
 
     var body: some View {
         Form {
@@ -40,9 +42,22 @@ struct GeneralSettingsTab: View {
                     Button("Sync now") { Task { await state.syncNow(reason: "manual") } }
                 }
             }
+            LabeledContent("Nudges") {
+                VStack(alignment: .leading) {
+                    Toggle("Nudge me from Claude Code activity", isOn: $nudges)
+                        .onChange(of: nudges) { Task { await nudgeController.setEnabled(nudges) } }
+                    if nudges && nudgeController.permissionDenied {
+                        Text("Notifications are not allowed for Stint. Allow them in System Settings → Notifications.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
         .padding()
-        .onAppear { name = state.userName }
+        .onAppear {
+            name = state.userName
+            Task { await nudgeController.refreshPermission() }
+        }
     }
 
     private func chooseFolder() {

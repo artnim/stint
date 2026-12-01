@@ -22,6 +22,7 @@ final class AppState {
     /// Closed issues stay searchable for this long, so time can be booked on something just closed.
     static var closedSearchCutoff: Date { Date().addingTimeInterval(-30 * 86400) }
     var githubError: String?
+    var pendingNudge: Nudge?
 
     private var ticker: Timer?
 
@@ -222,9 +223,10 @@ final class AppState {
     }
 
     var menuTitle: String {
-        guard let r = running else { return "" }
+        let mark = pendingNudge == nil ? "" : "● "
+        guard let r = running else { return mark }
         let tag = r.issueNumber.map { "#\($0)" } ?? projectName(r.projectId)
-        return tag.isEmpty ? elapsed(r) : "\(elapsed(r)) \(tag)"
+        return mark + (tag.isEmpty ? elapsed(r) : "\(elapsed(r)) \(tag)")
     }
 
     func start(_ item: RecentItem) {

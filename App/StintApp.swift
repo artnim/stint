@@ -4,6 +4,7 @@ import TimeCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.registerForRemoteNotifications()
+        if !isRunningForPreviews, let state = AppState.shared { NudgeController.shared.start(state: state) }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in await AppState.shared?.syncNow(reason: "active") }
         }
