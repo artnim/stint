@@ -37,6 +37,9 @@ Requires macOS 14 or newer.
   app starts and stops timers and edits recent entries; the watch app runs on its own.
 - **Import from solidtime.** Settings → Import reads a solidtime "detailed" CSV export,
   creating clients and projects from the file. Re-importing the same file adds nothing.
+- **Nudges.** Optional notifications, Mac only, that tell you when the timer and your work
+  disagree: you are prompting Claude Code in a project with no timer running, or the timer
+  runs on another project. Stint never starts or stops a timer by itself.
 
 ## Install
 
@@ -74,6 +77,43 @@ Debug builds are ad-hoc signed and need no certificate. `xcodegen generate` also
    every change.
 3. *Export PDF…* writes `Timesheet_YYYY-MM.pdf` (or `Leistungsnachweis_YYYY-MM.pdf` in
    German).
+
+## Nudges
+
+Stint can notify you when the timer and your work disagree. It reads a log of your Claude
+Code prompts. It never starts or stops a timer by itself; only a button in the
+notification does.
+
+- **No timer.** At least 2 prompts within 10 minutes in a repository that is tracked in
+  Settings → Projects and mapped to a project, while no timer runs. The buttons are
+  "Start #123" (when the branch name carries the number of a known issue of that
+  repository) or "Start <project>", and "Not now". The timer starts at the first prompt of
+  that run of work, never before the end of the previous entry.
+- **Wrong project.** A timer with a project runs, and every prompt of the last 20 minutes
+  (at least 2, counted from the timer's start) is in a repository that does not belong to
+  that project, tracked or not. The buttons are "Stop at <time>" (the first of those
+  prompts) and "Keep running".
+
+After a nudge for a repository there is no further nudge for it for 60 minutes. While a
+nudge is unanswered the menu bar title carries a "●". It only sees work that goes through
+Claude Code prompts: calls, reading and thinking still need the button. Nothing about
+nudges syncs to the iPhone or the Watch.
+
+Turn it on in Settings → General → "Nudge me from Claude Code activity". It is off by
+default, stored per Mac, and asks for notification permission.
+
+The log is `~/.claude/prompt-activity.tsv`, one line per prompt, tab-separated: UTC
+timestamp, working directory, branch, `origin` remote URL. Stint only reads it.
+Repositories are matched by `owner/name` from the remote URL, so worktrees and clones in
+any folder match. To write it, add this hook to `~/.claude/settings.json` under
+`hooks.UserPromptSubmit`:
+
+```json
+{ "hooks": [ { "type": "command", "command": "jq -r .cwd | { read -r d; printf \"%s\\t%s\\t%s\\t%s\\n\" \"$(date -u +%FT%TZ)\" \"$d\" \"$(git -C \"$d\" branch --show-current 2>/dev/null)\" \"$(git -C \"$d\" remote get-url origin 2>/dev/null)\" >> \"$HOME/.claude/prompt-activity.tsv\"; } 2>/dev/null || true" } ] }
+```
+
+The sandboxed build will ask for the file instead of reading the fixed path; see
+`docs/specs/2026-12-01-nudges-design.md`.
 
 ## Where the data is
 
