@@ -137,4 +137,24 @@ final class SpanRecorderTests: XCTestCase {
         XCTAssertEqual(try rows().map(\.startUTC), [at("09:30"), at("10:00")])
         for row in try rows() { XCTAssertGreaterThanOrEqual(row.endUTC, row.startUTC) }
     }
+
+    /// Opening a pull request and reading it without touching anything is work from the moment it was opened.
+    func testReadingRightAfterOpeningAPageCounts() throws {
+        let pr = Clue.repo("a/b", number: 7, branch: nil)
+        func chrome(_ from: String, _ to: String, since: String?) throws {
+            var now = at(from)
+            while now <= at(to) {
+                try recorder.look(app: "Chrome", clue: pr, idle: since.map { now.timeIntervalSince(at($0)) } ?? 0, at: now)
+                now += 5
+            }
+        }
+        try looks(from: "10:00:03", to: "10:09:58")
+        try chrome("10:10:03", "10:19:58", since: "10:10:00")
+        try chrome("10:20:03", "10:30:03", since: nil)
+        try recorder.stop()
+        let blocks = try db.blocks(from: at("00:00"), to: at("23:00"), prompts: [], now: at("11:00"), calendar: berlin)
+        XCTAssertEqual(blocks.map(\.clue), ["", "a/b #7"])
+        XCTAssertEqual(blocks.map(\.startUTC), [at("10:00:03"), at("10:10:03")])
+        XCTAssertEqual(blocks.map(\.endUTC), [at("10:10:03"), at("10:30:03")])
+    }
 }

@@ -40,7 +40,7 @@ extension AppDatabase {
     /// Open blocks in [from, to), computed from the recordings, the entries and everything that names projects and issues.
     public func blocks(from: Date, to: Date, prompts: [ActivityLine], now: Date, calendar: Calendar) throws -> [Block] {
         let input = try read { db -> BlockInput in
-            let spans = try DesktopSpan.filter(Column("startUTC") < to && Column("endUTC") > from && Column("endUTC") > Column("startUTC")).fetchAll(db)
+            let spans = try DesktopSpan.filter(Column("startUTC") < to && Column("endUTC") > from).fetchAll(db)
             let first = min(from, spans.map(\.startUTC).min() ?? from), last = max(to, spans.map(\.endUTC).max() ?? to)
             return BlockInput(spans: spans, entries: try Self.entries(db, overlapping: first, last, runningUntil: now),
                               projects: try Project.fetchAll(db), repos: try Repo.fetchAll(db), issues: try IssueCache.fetchAll(db),

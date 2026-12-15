@@ -114,6 +114,12 @@ final class BlockBuilderTests: XCTestCase {
               ["09:00–09:20 P #2010", "09:32–09:50 P #2010"])
     }
 
+    /// Looked at once before a pause and never again: the pause belongs to nothing.
+    func testAGlanceBeforeAPauseBridgesNothingElse() {
+        check(blocks([span("09:00", "09:20", "Rider", pr(1845)), span("09:20", "09:20", "Chrome", pr(2010), .idle), span("09:30", "09:50", "Rider", pr(1845))]),
+              ["09:00–09:20 P #1845", "09:30–09:50 P #1845"])
+    }
+
     // MARK: short pieces
 
     func testAlternatingShortPiecesMakeOneBlock() {

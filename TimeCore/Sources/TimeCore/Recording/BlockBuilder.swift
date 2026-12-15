@@ -49,7 +49,11 @@ public enum BlockBuilder {
         var pieces: [Piece] = []
         var covered = Date.distantPast
         for span in visible {
-            for (start, end) in subtract(entries, from: max(span.startUTC, covered), to: span.endUTC) {
+            var ranges = subtract(entries, from: max(span.startUTC, covered), to: span.endUTC)
+            if span.startUTC == span.endUTC, span.endReason == .idle, span.startUTC >= covered {
+                ranges = [(span.startUTC, span.endUTC)]   // opened and then only read: no length yet, but the pause begins here
+            }
+            for (start, end) in ranges {
                 let isTerminal = terminals.contains(span.app)
                 let cuts = midnights(from: start, to: end, input.calendar)
                     + (isTerminal ? prompts.flatMap { [$0.date, $0.date + promptLifetime] } : [])
@@ -125,6 +129,7 @@ public enum BlockBuilder {
             pieces.append(piece)
             _ = join(pieces.count - 2)
         }
+        pieces.removeAll { $0.length == 0 }   // a glance whose pause was not bridged
         // fold short pieces into their longer neighbour, the shortest first
         while let i = pieces.indices.filter({ pieces[$0].length < minimum && (touches($0 - 1) || touches($0)) })
             .min(by: { pieces[$0].length < pieces[$1].length }) {

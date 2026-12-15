@@ -6,15 +6,23 @@ public enum ClueParser {
     private static let githubPages: Set<String> = [
         "settings", "notifications", "orgs", "marketplace", "search", "pulls", "issues", "users", "sponsors", "apps",
         "login", "explore", "topics", "trending", "collections", "features", "enterprise", "organizations", "account",
-        "codespaces", "new", "stars", "dashboard",
+        "codespaces", "new", "stars", "dashboard", "about", "advisories", "assets", "blog", "contact", "copilot",
+        "customer-stories", "edu", "education", "enterprises", "events", "gist", "github-copilot", "invitations", "join",
+        "logout", "mcp", "mobile", "models", "nonprofit", "oauth", "open-source", "partners", "premium-support", "pricing",
+        "projects", "raw", "readme", "repos", "resources", "security", "session", "sessions", "signup", "site", "solutions",
+        "spark", "team", "user-attachments", "watching", "why-github",
     ]
+    /// Owner names hold letters, digits and hyphens; this also keeps pages like /password_reset/<token> out.
+    private static func isOwner(_ name: String) -> Bool {
+        name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && !githubPages.contains(name.lowercased())
+    }
 
     public static func clue(forAddress address: String, linkedSites: Set<String>) -> Clue {
         guard let url = URLComponents(string: address), ["http", "https"].contains(url.scheme?.lowercased()),
               let host = url.host?.lowercased(), !host.isEmpty else { return .app }
         if host == "github.com" {
             let path = url.path.split(separator: "/").map(String.init)
-            guard path.count >= 2, !githubPages.contains(path[0].lowercased()) else { return .app }
+            guard path.count >= 2, isOwner(path[0]) else { return .app }
             let number = path.count >= 4 && ["pull", "issues"].contains(path[2]) ? Int(path[3]) : nil
             return .repo("\(path[0])/\(path[1])", number: number, branch: nil)
         }
@@ -30,6 +38,8 @@ public enum ClueParser {
         let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isFolder)
         let start = exists && isFolder.boolValue ? url : url.deletingLastPathComponent()
 
+        // a deleted worktree lies inside another checkout: climbing up would give that one's branch
+        guard FileManager.default.fileExists(atPath: start.path) else { return .folder(start.lastPathComponent) }
         var folder = start
         while !FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) {
             guard folder.path != "/" else { return .folder(start.lastPathComponent) }

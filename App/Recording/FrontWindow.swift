@@ -29,7 +29,8 @@ enum FrontWindow {
             return (path.map { $0.hasPrefix("/") ? ClueParser.clue(forFile: $0) : .app } ?? .app, nil)
         case "com.jetbrains.rider":
             guard let title = windowAttribute(kAXTitleAttribute, pid: pid), let data = recentSolutions(),
-                  let folder = ClueParser.riderFolder(windowTitle: title, recentSolutions: data, home: NSHomeDirectory())
+                  let folder = ClueParser.riderFolder(windowTitle: title, recentSolutions: data, home: NSHomeDirectory()),
+                  FileManager.default.fileExists(atPath: folder)
             else { return (.app, nil) }
             return (ClueParser.clue(forFile: folder), nil)
         default:

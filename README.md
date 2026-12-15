@@ -222,9 +222,9 @@ One test is environment-gated: `docs/parity.md` describes how the report was ver
 against an independent reference implementation. Design notes are in `docs/design.md`.
 
 The Debug configuration signs automatically with the team, because the iCloud entitlement
-needs a real identity. To try things without touching your data, start a Debug build from
-the terminal with `STINT_TEST_DB=/path/to/test.sqlite`: it opens that file and never syncs.
-Contributors without a team can build with
+needs a real identity. To try things without touching your data, quit Stint and
+run `open -n --env STINT_TEST_DB=/path/to/test.sqlite build/Build/Products/Debug/Stint.app`:
+a Debug build then opens that file and never syncs. Contributors without a team can build with
 `xcodebuild ... CODE_SIGNING_ALLOWED=NO`, which skips signing; sync is then off.
 
 ### Release build

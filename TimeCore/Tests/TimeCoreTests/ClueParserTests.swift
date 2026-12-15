@@ -11,7 +11,10 @@ final class ClueParserTests: XCTestCase {
     }
     func testGitHubPagesThatAreNoRepo() {
         for path in ["", "/", "/notifications", "/settings/tokens", "/orgs/x/repositories", "/marketplace/y", "/search/z",
-                     "/pulls/assigned", "/issues/assigned", "/users/x", "/sponsors/x", "/apps/x", "/login/oauth"] {
+                     "/pulls/assigned", "/issues/assigned", "/users/x", "/sponsors/x", "/apps/x", "/login/oauth",
+                     "/password_reset/SECRET", "/account_verifications/confirm", "/sessions/two-factor", "/enterprises/acme", "/copilot/c/1",
+                     "/advisories/GHSA-1", "/security/advanced-security", "/user-attachments/assets/1", "/join/x", "/contact/x", "/about/x",
+                     "/site/terms", "/solutions/x", "/resources/x", "/customer-stories/x", "/projects/x", "/repos/x", "/any_thing/x"] {
             XCTAssertEqual(address("https://github.com" + path), .app, path)
         }
     }
@@ -89,6 +92,9 @@ final class ClueParserTests: XCTestCase {
 
         try write("broken/.git", "gitdir: /nowhere/at/all\n")
         XCTAssertEqual(ClueParser.clue(forFile: try write("broken/src/x.swift")), .folder("broken"))
+
+        // a deleted worktree inside the main checkout must not take that checkout's branch
+        XCTAssertEqual(ClueParser.clue(forFile: root.appendingPathComponent("detached/worktrees/gone/x.swift").path), .folder("gone"))
 
         XCTAssertEqual(ClueParser.clue(forFile: try write("plain/src/x.swift")), .folder("src"))
         XCTAssertEqual(ClueParser.clue(forFile: root.appendingPathComponent("plain").path), .folder("plain"))

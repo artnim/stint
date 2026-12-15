@@ -50,8 +50,8 @@ public enum ActivityLog {
         }
     }
 
-    /// Parses the last `maxBytes` of the log; a missing or unreadable file gives `[]`. Never writes.
-    public static func read(at url: URL, maxBytes: Int = 65_536) -> [ActivityLine] {
+    /// Parses the last `maxBytes` of the log, without prompts before `since`; a missing or unreadable file gives `[]`. Never writes.
+    public static func read(at url: URL, maxBytes: Int = 65_536, since: Date? = nil) -> [ActivityLine] {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? handle.close() }
         do {
@@ -60,7 +60,11 @@ public enum ActivityLog {
             try handle.seek(toOffset: offset)
             guard let data = try handle.readToEnd() else { return [] }
             // a line cut by the offset has fewer than four fields or a broken timestamp, so parse skips it
-            return parse(String(decoding: data, as: UTF8.self))
+            let text = String(decoding: data, as: UTF8.self)
+            guard let since else { return parse(text) }
+            // the timestamps sort as text; comparing them first saves parsing years of prompts
+            let first = ISO8601DateFormatter().string(from: since)
+            return parse(text.split(separator: "\n").filter { $0 >= first }.joined(separator: "\n"))
         } catch {
             return []
         }

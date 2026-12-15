@@ -45,8 +45,8 @@ struct BookingForm: View {
                 ForEach(state.projects) { p in Text(p.name).tag(Int64?.some(p.id!)) }
             }
             .onChange(of: booking.projectId) { _, project in
-                // an issue belongs to the project of its repository
-                if let repo = booking.repoId, state.repos.first(where: { $0.id == repo })?.projectId != project { clearIssue() }
+                // an issue belongs to the project of its repository, if that has one
+                if let repo = booking.repoId, let owner = state.repos.first(where: { $0.id == repo })?.projectId, owner != project { clearIssue() }
             }
             if let number = booking.issueNumber {
                 HStack {
@@ -84,7 +84,7 @@ struct BookingForm: View {
     }
 
     private func choose(_ row: IssueRow) {
-        booking.projectId = row.repo.projectId
+        booking.projectId = row.repo.projectId ?? booking.projectId
         booking.repoId = row.repo.id
         booking.issueNumber = row.issue.number
         booking.issueTitle = row.issue.title

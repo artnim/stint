@@ -43,6 +43,7 @@ struct CalendarView: View {
     @State private var entries: [Entry] = []
     @State private var blocks: [Block] = []
     @State private var selected: CalendarItem?
+    @State private var panelToken = 0           // a new panel for every new selection
     @State private var message = ""
     @State private var undo: Undo?
     @State private var undoToken = 0
@@ -61,10 +62,10 @@ struct CalendarView: View {
         VStack(spacing: 0) {
             toolbar.padding(10)
             Divider()
-            if blocks.isEmpty && !recording && DesktopRecorder.isAvailable {
+            if let hint {
                 HStack {
-                    Text("Desktop recording is off.")
-                    SettingsLink { Text("Turn it on in Settings → Recording") }
+                    Text(hint)
+                    SettingsLink { Text("Open Settings → Recording") }
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(8)
                 Divider()
@@ -82,6 +83,7 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear(perform: reload)
+        .onChange(of: ObjectIdentifier(state.db)) { selected = nil; undo = nil }   // their ids belong to the other database
         .onChange(of: range) { selected = nil; reload() }
         .onChange(of: state.dataVersion) { reload() }
         .onChange(of: state.recordingVersion) { reload() }
@@ -119,6 +121,14 @@ struct CalendarView: View {
         }
     }
 
+    /// Why nothing is being recorded; nil when all is well.
+    private var hint: String? {
+        guard DesktopRecorder.isAvailable else { return nil }
+        guard recording else { return blocks.isEmpty ? "Desktop recording is off." : nil }
+        if !DesktopRecorder.shared.accessibilityAllowed { return "Nothing is recorded: Stint is not allowed under Accessibility." }
+        return DesktopRecorder.shared.problem
+    }
+
     private var weekTitle: String {
         let days = range.start..<range.end.addingTimeInterval(-1)
         return "Week \(Self.calendar.component(.weekOfYear, from: range.start)), "
@@ -129,12 +139,12 @@ struct CalendarView: View {
         ScrollView {
             switch item {
             case .block(let block):
-                BookingForm(block: block) { booking, site in book(booking, linking: site) } onRemove: { remove(block) }
+                BookingForm(block: block) { booking, site in book(booking, linking: site, from: block.startUTC) } onRemove: { remove(block) }
             case .entry(let entry):
                 EntryDetails(entry: entry)
             }
         }
-        .id(item.id)
+        .id(panelToken)
         .overlay(alignment: .topTrailing) {
             Button { selected = nil } label: { Image(systemName: "xmark.circle") }
                 .buttonStyle(.borderless).accessibilityLabel("Close").padding(8)
@@ -144,26 +154,34 @@ struct CalendarView: View {
     // MARK: actions
 
     private var actions: CalendarActions {
-        CalendarActions(book: { book($0, linking: nil) }, remove: remove, select: { selected = $0 })
+        CalendarActions(book: { book($0, linking: nil, from: $0.startUTC) }, remove: remove, select: select)
+    }
+
+    /// Choosing the open item again keeps what was typed, unless the recording has grown since.
+    private func select(_ item: CalendarItem?) {
+        guard item != selected else { return }
+        selected = item
+        panelToken += 1
     }
 
     private func reload() { (entries, blocks) = state.calendarData(from: range.start, to: range.end) }
 
     private func shift(_ weeks: Int) { weekDay = Self.calendar.date(byAdding: .weekOfYear, value: weeks, to: weekDay)! }
 
-    private func book(_ booking: Booking, linking site: String?) {
+    private func book(_ booking: Booking, linking site: String?, from blockStart: Date) {
         guard let entry = state.book(booking) else { return }
         if let site, let project = booking.projectId { state.linkSite(site, to: project) }
-        offerUndo(.booking(entry), "Booked on \(state.projectName(booking.projectId))")
+        offerUndo(.booking(entry), "Booked on \(state.projectName(booking.projectId))", closing: blockStart)
     }
 
     private func remove(_ block: Block) {
         guard let removal = state.removeRecording(block) else { return }
-        offerUndo(.removal(removal), "Recording removed")
+        offerUndo(.removal(removal), "Recording removed", closing: block.startUTC)
     }
 
-    private func offerUndo(_ action: Undo, _ text: String) {
-        selected = nil
+    /// Closes the form of the block at `blockStart`; a form open for another one keeps what was typed.
+    private func offerUndo(_ action: Undo, _ text: String, closing blockStart: Date) {
+        if case .block(let open) = selected, open.startUTC == blockStart { selected = nil }
         (undo, message) = (action, text)
         undoToken += 1
     }

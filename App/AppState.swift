@@ -300,7 +300,8 @@ final class AppState {
     /// Entries and open blocks in [from, to).
     func calendarData(from: Date, to: Date) -> (entries: [Entry], blocks: [Block]) {
         let now = Date()
-        let prompts = ActivityLog.read(at: NudgeController.defaultLogURL, maxBytes: 4_194_304)
+        // a day more than shown: a recording can begin the evening before
+        let prompts = ActivityLog.read(at: NudgeController.defaultLogURL, maxBytes: 4_194_304, since: from - 86400)
         do {
             return (try db.entriesOverlapping(from: from, to: to, now: now),
                     try db.blocks(from: from, to: to, prompts: prompts, now: now, calendar: .current))
