@@ -3,7 +3,7 @@
 Date: 2026-12-15
 Status: approved 2026-12-15
 
-Adds R24–R31. Sync rules R1–R19 and nudges R20–R23 stay as they are. Mac only, local only.
+Adds R24–R32. Sync rules R1–R19 and nudges R20–R23 stay as they are. Mac only, local only.
 
 Items marked *(my call)* were not discussed with Martin or only proposed to him.
 
@@ -167,6 +167,23 @@ Recordings, removed ones included, are kept for the current month and the two be
 (`windowStart`) and then deleted from the database. Checked at launch and once a day *(my
 call)*. Copies of the database file made earlier still contain them.
 
+### R32 Split and merge booked entries
+
+Added and approved by Martin on 2026-12-15. In the Calendar's side panel of a finished entry.
+
+- **Split** at a minute inside the entry. The first part keeps everything but its end; the
+  second gets the project, issue and text of the form (copied from the entry) and the same
+  tags. The sum stays exact.
+- **Merge** with the next entry of the same day, if it is finished and has the same project.
+  A gap between them becomes booked time, and the panel says how much. The first issue
+  stays (the second's is used if the first has none); differing texts are joined with a
+  comma; tags are combined.
+- Refused when an entry changed since it was shown. Undo like after booking; the entry
+  merged away comes back as a new one, because synced deletions win (R4).
+- Reports that round every entry can show another total afterwards; the panel says so and
+  the rounding rules stay.
+- Not included: running timers, other projects or days, the Entries window, the iPhone.
+
 ## 2. Screens
 
 **Calendar window**, opened by "Calendar…" in the popover footer, with a Today | Week
@@ -180,8 +197,8 @@ switch. Opens on Today.
   something *(my call)*.
 - Selecting a block opens the form in a side panel: from, to, project, issue search over
   the same issues as the popover, description, Book, Remove.
-- Selecting a booked entry shows its details and what was recorded underneath it,
-  read-only.
+- Selecting a booked entry shows its details, Split and Merge (R32), and what was
+  recorded underneath it.
 
       Mon 7 Dec                Tue 8 Dec
       ┌──────────────────┐     ┌──────────────────┐

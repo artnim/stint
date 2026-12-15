@@ -158,7 +158,10 @@ Nudges), if you have set that up.
 
 **Calendar.** *Calendar…* in the popover shows booked entries and open recordings for today
 or a week. *Book* creates a normal entry, × removes a recording, and Settings → Recording
-restores it. Deleting a booked entry brings the recording back.
+restores it. Deleting a booked entry brings the recording back. Click a booked entry to
+split it at any minute or to merge it with the next one of the same project and day; a gap
+between the two becomes booked time. Report presets that round every entry, like "Monthly
+timesheet", can bill a different total afterwards.
 
 Recording pauses after 5 minutes without input and while the screen is locked. A pause of
 up to 15 minutes without input still counts when the same work is in front before and

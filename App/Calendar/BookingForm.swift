@@ -1,10 +1,14 @@
 import SwiftUI
 import TimeCore
 
-/// Times, project, issue and text of a block before it becomes an entry.
+/// Times, project, issue and text of a block before it becomes an entry, or of the second part of an entry being split.
 struct BookingForm: View {
     @Environment(AppState.self) private var state
-    let block: Block
+    private let title: String
+    private let start: Date             // of the block or entry
+    private let splitEnd: Date?         // set when splitting: the end of the entry, which stays
+    private let linkableSite: String?
+    private let focusDescription: Bool
     /// The booking, and the site to link to its project when asked for.
     let onBook: (Booking, String?) -> Void
     let onRemove: () -> Void
@@ -14,15 +18,33 @@ struct BookingForm: View {
     @FocusState private var editingDescription: Bool
 
     init(block: Block, onBook: @escaping (Booking, String?) -> Void, onRemove: @escaping () -> Void) {
-        self.block = block
+        title = block.source
+        start = block.startUTC
+        splitEnd = nil
+        linkableSite = block.projectId == nil && block.site?.hasPrefix("localhost") == true ? block.site : nil
+        focusDescription = block.projectId != nil && block.issueTitle == nil
         self.onBook = onBook
         self.onRemove = onRemove
         _booking = State(initialValue: block.booking)
     }
 
-    private var linkableSite: String? {
-        guard block.projectId == nil, let site = block.site, site.hasPrefix("localhost") else { return nil }
-        return site
+    /// Starts in the middle of `entry`, with everything else copied from it.
+    init(splitting entry: Entry, end: Date, onSplit: @escaping (Booking) -> Void, onCancel: @escaping () -> Void) {
+        title = "Second part"
+        start = entry.startUTC
+        splitEnd = end
+        linkableSite = nil
+        focusDescription = false
+        onBook = { booking, _ in onSplit(booking) }
+        onRemove = onCancel
+        let middle = entry.startUTC.addingTimeInterval((end.timeIntervalSince(entry.startUTC) / 120).rounded(.down) * 60)
+        _booking = State(initialValue: Booking(startUTC: middle, endUTC: end, projectId: entry.projectId, repoId: entry.repoId, issueNumber: entry.issueNumber,
+                                               issueTitle: entry.issueTitle, description: entry.description))
+    }
+
+    private var canBook: Bool {
+        guard let splitEnd else { return booking.projectId != nil }
+        return booking.startUTC > start && booking.startUTC < splitEnd
     }
 
     private var matches: [IssueRow] {
@@ -35,10 +57,14 @@ struct BookingForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(block.source).font(.headline).padding(.trailing, 20)
+            Text(title).font(.headline).padding(.trailing, 20)
             HStack {
-                DatePicker("From", selection: time(\.startUTC), displayedComponents: .hourAndMinute)
-                DatePicker("To", selection: time(\.endUTC), displayedComponents: .hourAndMinute)
+                DatePicker(splitEnd == nil ? "From" : "Split at", selection: time(\.startUTC), displayedComponents: .hourAndMinute)
+                if let splitEnd {
+                    Text("to \(splitEnd.formatted(date: .omitted, time: .shortened))").monospacedDigit()
+                } else {
+                    DatePicker("To", selection: time(\.endUTC), displayedComponents: .hourAndMinute)
+                }
             }
             Picker("Project", selection: $booking.projectId) {
                 Text("No project").tag(Int64?.none)
@@ -73,14 +99,14 @@ struct BookingForm: View {
                 Toggle("Always use this project for \(linkableSite)", isOn: $linkSite).disabled(booking.projectId == nil)
             }
             HStack {
-                Button("Remove", role: .destructive, action: onRemove)
+                if splitEnd == nil { Button("Remove", role: .destructive, action: onRemove) } else { Button("Cancel", action: onRemove) }
                 Spacer()
-                Button("Book") { onBook(booking, linkSite ? linkableSite : nil) }
-                    .keyboardShortcut(.defaultAction).disabled(booking.projectId == nil)
+                Button(splitEnd == nil ? "Book" : "Split") { onBook(booking, linkSite ? linkableSite : nil) }
+                    .keyboardShortcut(.defaultAction).disabled(!canBook)
             }
         }
         .padding(12)
-        .onAppear { editingDescription = block.projectId != nil && block.issueTitle == nil }
+        .onAppear { editingDescription = focusDescription }
     }
 
     private func choose(_ row: IssueRow) {
@@ -99,15 +125,19 @@ struct BookingForm: View {
         booking.issueTitle = nil
     }
 
-    /// The picked time on the block's own day. An end at 0:00 is the midnight after it.
+    /// The picked time on the day of `start`. An end at 0:00 is the midnight after it; an entry over midnight can be split after it.
     private func time(_ key: WritableKeyPath<Booking, Date>) -> Binding<Date> {
         Binding(get: { booking[keyPath: key] }, set: { picked in
-            let cal = CalendarView.calendar, day = cal.startOfDay(for: block.startUTC)
+            let cal = CalendarView.calendar, day = cal.startOfDay(for: start)
             let time = cal.dateComponents([.hour, .minute], from: picked)
             let isMidnight = time.hour == 0 && time.minute == 0
-            booking[keyPath: key] = key == \.endUTC && isMidnight
-                ? cal.date(byAdding: .day, value: 1, to: day)!
-                : cal.date(bySettingHour: time.hour!, minute: time.minute!, second: 0, of: day) ?? picked
+            func on(_ day: Date) -> Date { cal.date(bySettingHour: time.hour!, minute: time.minute!, second: 0, of: day) ?? picked }
+            let nextDay = cal.date(byAdding: .day, value: 1, to: day)!
+            if key == \.endUTC {
+                booking.endUTC = isMidnight ? nextDay : on(day)
+            } else {
+                booking.startUTC = splitEnd.map { on(day) <= start && on(nextDay) < $0 } == true ? on(nextDay) : on(day)
+            }
         })
     }
 }

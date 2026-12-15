@@ -34,7 +34,7 @@ struct CalendarActions {
 
 struct CalendarView: View {
     private enum Mode: String, CaseIterable { case today = "Today", week = "Week" }
-    private enum Undo { case booking(Entry), removal(Date) }
+    private enum Undo { case booking(Entry), removal(Date), split(of: Entry, added: Entry), merge(Entry, Entry) }
 
     @Environment(AppState.self) private var state
     @AppStorage(DesktopRecorder.enabledKey) private var recording = false
@@ -141,7 +141,7 @@ struct CalendarView: View {
             case .block(let block):
                 BookingForm(block: block) { booking, site in book(booking, linking: site, from: block.startUTC) } onRemove: { remove(block) }
             case .entry(let entry):
-                EntryDetails(entry: entry)
+                EntryDetails(entry: entry, onSplit: { split(entry, $0) }, onMerge: { merge(entry, $0) })
             }
         }
         .id(panelToken)
@@ -179,8 +179,20 @@ struct CalendarView: View {
         offerUndo(.removal(removal), "Recording removed", closing: block.startUTC)
     }
 
+    private func split(_ entry: Entry, _ second: Booking) {
+        guard let added = state.split(entry, second: second) else { return }
+        selected = nil
+        offerUndo(.split(of: entry, added: added), "Entry split")
+    }
+
+    private func merge(_ entry: Entry, _ next: Entry) {
+        guard state.merge(entry, with: next) else { return }
+        selected = nil
+        offerUndo(.merge(entry, next), "Entries merged")
+    }
+
     /// Closes the form of the block at `blockStart`; a form open for another one keeps what was typed.
-    private func offerUndo(_ action: Undo, _ text: String, closing blockStart: Date) {
+    private func offerUndo(_ action: Undo, _ text: String, closing blockStart: Date? = nil) {
         if case .block(let open) = selected, open.startUTC == blockStart { selected = nil }
         (undo, message) = (action, text)
         undoToken += 1
@@ -190,6 +202,8 @@ struct CalendarView: View {
         switch action {
         case .booking(let entry): state.delete(entry)
         case .removal(let removal): state.restoreRecording(removal)
+        case .split(let entry, let added): state.undoSplit(of: entry, added: added)
+        case .merge(let first, let second): state.undoMerge(of: first, and: second)
         }
         undo = nil
     }
@@ -234,18 +248,42 @@ func projectColor(_ id: Int64?) -> Color {
     return id.map { palette[Int($0 % Int64(palette.count))] } ?? .gray
 }
 
-/// What was recorded underneath a booked entry, read-only.
+/// A booked entry: split it, merge it with the next one, and see what was recorded underneath.
 private struct EntryDetails: View {
     @Environment(AppState.self) private var state
     let entry: Entry
+    let onSplit: (Booking) -> Void
+    let onMerge: (Entry) -> Void
     @State private var recorded: [(source: String, length: TimeInterval)] = []
+    @State private var partner: Entry?
+    @State private var splitting = false
 
     var body: some View {
+        if splitting, let end = entry.endUTC {
+            BookingForm(splitting: entry, end: end, onSplit: onSplit) { splitting = false }
+        } else {
+            details
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(entry.description.isEmpty ? "—" : entry.description).font(.headline).padding(.trailing, 20)
             Text(timeRange(entry.startUTC, entry.endUTC)).monospacedDigit()
             Text(entry.projectId == nil ? "No project" : state.projectName(entry.projectId)).foregroundStyle(.secondary)
             if !entry.tags.isEmpty { Text(entry.tags.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
+            if let end = entry.endUTC {
+                Button("Split…") { splitting = true }.disabled(end.timeIntervalSince(entry.startUTC) < 120).padding(.top, 4)
+                if let partner {
+                    let gap = partner.startUTC.timeIntervalSince(end)
+                    Button("Merge with next") { onMerge(partner) }
+                    Text("\(timeRange(partner.startUTC, partner.endUTC)) \(partner.description)"
+                         + (gap >= 60 ? "\nAdds \(clock(gap)) that is not booked now." : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Reports that round each entry can show a different total after splitting or merging.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text("Recorded during this time").font(.caption).foregroundStyle(.secondary).padding(.top, 8)
             if recorded.isEmpty { Text("Nothing recorded.").font(.caption) }
             ForEach(recorded, id: \.source) { item in
@@ -259,7 +297,8 @@ private struct EntryDetails: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .onAppear { recorded = state.recorded(during: entry) }
+        .onAppear { recorded = state.recorded(during: entry); partner = state.mergePartner(of: entry) }
+        .onChange(of: state.dataVersion) { partner = state.mergePartner(of: entry) }
     }
 }
 
