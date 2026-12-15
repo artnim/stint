@@ -13,11 +13,11 @@ extension AppDatabase {
         try write { try span.insert($0) }
     }
 
-    /// Returns false when the row is gone or removed; then nothing was written.
+    /// Returns false when the row is gone or removed; then nothing was written. Never ends a span before its start.
     public func updateSpan(id: Int64, endUTC: Date, endReason: DesktopSpan.EndReason) throws -> Bool {
         try write { db in
             guard var span = try DesktopSpan.fetchOne(db, key: id), span.removedAt == nil else { return false }
-            span.endUTC = endUTC
+            span.endUTC = max(span.startUTC, endUTC)
             span.endReason = endReason
             try span.update(db)
             return true
