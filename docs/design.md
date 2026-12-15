@@ -10,7 +10,7 @@ decisions that shape the code; the README covers usage.
   requests, repositories), never hours. Nothing is ever written to GitHub.
 - The client-facing PDF is produced by the app itself and must be reproducible from the
   raw data.
-- Out of scope: teams, sync, idle detection, reminders, multiple concurrent timers, other
+- Out of scope: teams, sync, reminders, multiple concurrent timers, other
   issue trackers, a web or iOS client.
 
 ## Architecture
@@ -33,6 +33,8 @@ SwiftUI. The GitHub tokens live in the Keychain, one per resource owner.
 | `entry` | start and end as UTC instants, description, optional repo and issue number, tags; an entry without an end is the running timer (at most one, enforced by a partial unique index) |
 | `issueCache` | open issues and pull requests of tracked repositories, plus those recently closed, with an "assigned to me" flag |
 | `setting` | user name, report presets |
+| `desktopSpan` | which app and work was in front, this Mac only, never synced |
+| `linkedSite` | host → project for desktop recording, this Mac only, never synced |
 
 Duration is never stored; it is always end minus start. Reporting never modifies raw
 data.
