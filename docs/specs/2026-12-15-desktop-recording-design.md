@@ -46,7 +46,10 @@ or presents dozens of two-minute pieces nobody wants to sort.
 | Safari | Address readable; the first read returned nothing, cause unknown |
 | VS Code | Accessibility gives the open file's full path |
 | Rider | Title is `Altenso.SCM – File.cs`, no path. `recentSolutions.xml` in the newest `~/Library/Application Support/JetBrains/Rider*/options/` holds the solution path, `opened="true"`, the display name and an activation time that matched the test |
-| Brave, private windows, permission denied | Not tested |
+| Chrome private window, Brave with permission refused | Only the browser's name is stored; no hang (checked in the app) |
+| Safari, Chrome, GitHub Chrome app, VS Code, Rider, screen lock | Recognised as designed (checked in the app) |
+| Hardened runtime, as in a Release build | Addresses readable (GitHub Chrome app); the Release build carries the entitlement |
+| Brave with permission granted, Safari private window, another Chrome app in front while the GitHub app is open | Not tested |
 
 ---
 
