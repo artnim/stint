@@ -9,6 +9,8 @@ final class AppState {
     var running: Entry?
     /// Bumped on every refresh(); lets views regenerate derived data (e.g. the report PDF).
     var dataVersion = 0
+    /// Bumped when recordings are removed or restored or a site is linked: local changes that need no refresh() and no sync.
+    private(set) var recordingVersion = 0
     var recents: [RecentItem] = []
     var projects: [Project] = []
     var clients: [Client] = []
@@ -93,6 +95,15 @@ final class AppState {
         return defaultDatabaseURL
     }
 
+    /// Debug builds only: a separate database that never syncs, for trying things out.
+    private static var testDatabasePath: String? {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["STINT_TEST_DB"]
+        #else
+        return nil
+        #endif
+    }
+
     init(db: AppDatabase) {
         self.db = db
         refresh()
@@ -107,6 +118,11 @@ final class AppState {
     /// Opens the configured database; on a migration failure shows the error and quits (spec §7).
     static func load() -> AppState {
         do {
+            if let path = testDatabasePath {
+                let state = AppState(db: try AppDatabase.open(at: URL(fileURLWithPath: path)))
+                shared = state
+                return state
+            }
             let state = AppState(db: try AppDatabase.open(at: databaseURL))
             state.startSync()
             return state
@@ -127,6 +143,7 @@ final class AppState {
     }
 
     func reopen(at url: URL) throws {
+        guard Self.testDatabasePath == nil else { throw CocoaError(.featureUnsupported) }   // would start syncing test data
         db = try AppDatabase.open(at: url)
         UserDefaults.standard.set(url.path, forKey: "databasePath")
         let transport = CloudKitTransport(database: db)
@@ -260,6 +277,32 @@ final class AppState {
         do { try block(); lastError = nil } catch { lastError = "\(error)" }
         refresh()
         scheduleSync()
+    }
+
+    /// Like perform, for recordings and linked sites, which stay on this Mac.
+    private func performLocal(_ block: () throws -> Void) {
+        do { try block(); lastError = nil } catch { lastError = Self.text(for: error) }
+        recordingVersion += 1
+    }
+
+    private static func text(for error: Error) -> String {
+        switch error as? RecordingError {
+        case .invalidSite(let input): return "\"\(input)\" is not a site. Enter a host like staging.example.com."
+        case .endNotAfterStart: return "End must be after start."
+        case .overlaps(let entry):
+            let from = entry.startUTC.formatted(date: .omitted, time: .shortened)
+            let to = entry.endUTC?.formatted(date: .omitted, time: .shortened) ?? "running"
+            return "That time overlaps \"\(entry.description)\" (\(from)–\(to))."
+        case nil: return "\(error)"
+        }
+    }
+
+    func linkSite(_ site: String, to projectId: Int64) {
+        performLocal { try db.linkSite(site, projectId: projectId) }
+    }
+
+    func unlinkSite(_ site: String) {
+        performLocal { try db.unlinkSite(site) }
     }
 
     func entries(year: Int, month: Int) -> [Entry] {

@@ -16,6 +16,8 @@
 	</array>
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>76C3CLR3D5.io.artnim.stint</string>
