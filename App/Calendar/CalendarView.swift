@@ -34,7 +34,7 @@ struct CalendarActions {
 
 struct CalendarView: View {
     private enum Mode: String, CaseIterable { case today = "Today", week = "Week" }
-    private enum Undo { case booking(Entry), removal(Date), split(of: Entry, added: Entry), merge(Entry, Entry) }
+    private enum Undo { case booking(Entry), removal(Date), split(of: Entry, parts: (first: Entry, second: Entry)), merge(Entry, Entry, merged: Entry) }
 
     @Environment(AppState.self) private var state
     @AppStorage(DesktopRecorder.enabledKey) private var recording = false
@@ -83,6 +83,7 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear(perform: reload)
+        .onDisappear { undo = nil }   // closing the window stops the timer below, so Undo would come back with the window
         .onChange(of: ObjectIdentifier(state.db)) { selected = nil; undo = nil }   // their ids belong to the other database
         .onChange(of: range) { selected = nil; reload() }
         .onChange(of: state.dataVersion) { reload() }
@@ -164,7 +165,11 @@ struct CalendarView: View {
         panelToken += 1
     }
 
-    private func reload() { (entries, blocks) = state.calendarData(from: range.start, to: range.end) }
+    private func reload() {
+        (entries, blocks) = state.calendarData(from: range.start, to: range.end)
+        // an entry edited or deleted elsewhere must not stay in the panel as it was
+        if case .entry(let shown) = selected { select(entries.first { $0.uuid == shown.uuid }.map(CalendarItem.entry)) }
+    }
 
     private func shift(_ weeks: Int) { weekDay = Self.calendar.date(byAdding: .weekOfYear, value: weeks, to: weekDay)! }
 
@@ -180,15 +185,15 @@ struct CalendarView: View {
     }
 
     private func split(_ entry: Entry, _ second: Booking) {
-        guard let added = state.split(entry, second: second) else { return }
+        guard let parts = state.split(entry, second: second) else { return }
         selected = nil
-        offerUndo(.split(of: entry, added: added), "Entry split")
+        offerUndo(.split(of: entry, parts: parts), "Entry split")
     }
 
     private func merge(_ entry: Entry, _ next: Entry) {
-        guard state.merge(entry, with: next) else { return }
+        guard let merged = state.merge(entry, with: next) else { return }
         selected = nil
-        offerUndo(.merge(entry, next), "Entries merged")
+        offerUndo(.merge(entry, next, merged: merged), "Entries merged")
     }
 
     /// Closes the form of the block at `blockStart`; a form open for another one keeps what was typed.
@@ -202,8 +207,8 @@ struct CalendarView: View {
         switch action {
         case .booking(let entry): state.delete(entry)
         case .removal(let removal): state.restoreRecording(removal)
-        case .split(let entry, let added): state.undoSplit(of: entry, added: added)
-        case .merge(let first, let second): state.undoMerge(of: first, and: second)
+        case .split(let entry, let parts): state.undoSplit(of: entry, parts: parts)
+        case .merge(let first, let second, let merged): state.undoMerge(of: first, and: second, merged: merged)
         }
         undo = nil
     }
@@ -278,7 +283,8 @@ private struct EntryDetails: View {
                     let gap = partner.startUTC.timeIntervalSince(end)
                     Button("Merge with next") { onMerge(partner) }
                     Text("\(timeRange(partner.startUTC, partner.endUTC)) \(partner.description)"
-                         + (gap >= 60 ? "\nAdds \(clock(gap)) that is not booked now." : ""))
+                         + (gap >= 60 ? "\nAdds \(clock(gap)) that is not booked now." : "")
+                         + (gap <= -60 ? "\nRemoves \(clock(min(-gap, (partner.endUTC ?? end).timeIntervalSince(partner.startUTC)))) that is booked twice." : ""))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Text("Reports that round each entry can show a different total after splitting or merging.")

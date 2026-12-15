@@ -178,10 +178,15 @@ Added and approved by Martin on 2026-12-15. In the Calendar's side panel of a fi
   A gap between them becomes booked time, and the panel says how much. The first issue
   stays (the second's is used if the first has none); differing texts are joined with a
   comma; tags are combined.
-- Refused when an entry changed since it was shown. Undo like after booking; the entry
+- Not offered when a third entry lies in the gap. When the two overlap, the panel says how
+  much double time goes away.
+- Refused when an entry changed since it was shown; Undo too. Undo like after booking; the entry
   merged away comes back as a new one, because synced deletions win (R4).
 - Reports that round every entry can show another total afterwards; the panel says so and
   the rounding rules stay.
+- Known limits: if the iPhone changes the first entry before it has received a split or
+  merge, the last writer wins per row (R3, R4) and time can be lost or doubled. Importing
+  the same solidtime file again brings a merged-away entry back, as after a deletion.
 - Not included: running timers, other projects or days, the Entries window, the iPhone.
 
 ## 2. Screens

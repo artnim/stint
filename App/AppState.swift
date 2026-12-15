@@ -288,7 +288,7 @@ final class AppState {
     private static func text(for error: Error) -> String {
         switch error as? EntryError {
         case .splitOutside: return "The split time must be inside the entry."
-        case .changed: return "This entry was changed in the meantime. Select it again."
+        case .changed: return "Nothing was done: the entry was changed in the meantime."
         case nil: break
         }
         switch error as? RecordingError {
@@ -323,28 +323,30 @@ final class AppState {
         return entry
     }
 
-    /// Returns the second part; nil when refused, lastError says why.
-    func split(_ entry: Entry, second: Booking) -> Entry? {
-        var added: Entry?
-        perform { added = try db.split(entry, second: second) }
-        return added
+    /// Returns both parts; nil when refused, lastError says why.
+    func split(_ entry: Entry, second: Booking) -> (first: Entry, second: Entry)? {
+        var parts: (first: Entry, second: Entry)?
+        perform { parts = try db.split(entry, second: second) }
+        return parts
     }
 
-    func undoSplit(of entry: Entry, added: Entry) {
-        perform { try db.undoSplit(of: entry, added: added) }
+    func undoSplit(of entry: Entry, parts: (first: Entry, second: Entry)) {
+        perform { try db.undoSplit(of: entry, parts: parts) }
     }
 
     func mergePartner(of entry: Entry) -> Entry? {
         (try? db.mergePartner(of: entry, calendar: .current)) ?? nil
     }
 
-    func merge(_ first: Entry, with second: Entry) -> Bool {
-        perform { _ = try db.merge(first, with: second) }
-        return lastError == nil
+    /// Returns the merged entry; nil when refused, lastError says why.
+    func merge(_ first: Entry, with second: Entry) -> Entry? {
+        var merged: Entry?
+        perform { merged = try db.merge(first, with: second) }
+        return merged
     }
 
-    func undoMerge(of first: Entry, and second: Entry) {
-        perform { try db.undoMerge(of: first, and: second) }
+    func undoMerge(of first: Entry, and second: Entry, merged: Entry) {
+        perform { try db.undoMerge(of: first, and: second, merged: merged) }
     }
 
     /// Returns the removal's id for restoreRecording.

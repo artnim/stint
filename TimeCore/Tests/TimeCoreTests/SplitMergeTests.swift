@@ -32,7 +32,7 @@ final class SplitMergeTests: XCTestCase {
         let before = try db.pendingOutbox().count
         var part = second(of: e, at: "10:15:30", text: "B")
         part.projectId = q.id; part.issueNumber = nil; part.issueTitle = nil
-        let added = try db.split(e, second: part)
+        let added = try db.split(e, second: part).second
         let rows = try all()
         XCTAssertEqual(rows.map(\.startUTC), [at("09:00:20"), at("10:15")])
         XCTAssertEqual(rows.map(\.endUTC), [at("10:15"), at("11:00:40")])
@@ -60,9 +60,16 @@ final class SplitMergeTests: XCTestCase {
     }
     func testUndoSplit() throws {
         let e = try add("09:00", "11:00")
-        let added = try db.split(e, second: second(of: e, at: "10:00", text: "B"))
-        try db.undoSplit(of: e, added: added)
+        let parts = try db.split(e, second: second(of: e, at: "10:00", text: "B"))
+        try db.undoSplit(of: e, parts: parts)
         XCTAssertEqual(try times(), ["09:00–11:00 A"])
+    }
+    func testUndoSplitRefusesWhenAPartWasEdited() throws {
+        let e = try add("09:00", "10:00")
+        let parts = try db.split(e, second: second(of: e, at: "09:30", text: "B"))
+        var edited = parts.second; edited.endUTC = at("13:00"); try db.update(edited)
+        XCTAssertThrowsError(try db.undoSplit(of: e, parts: parts)) { XCTAssertEqual($0 as? EntryError, .changed) }
+        XCTAssertEqual(try times(), ["09:00–09:30 A", "09:30–13:00 B"])
     }
 
     // MARK: merge
@@ -97,11 +104,26 @@ final class SplitMergeTests: XCTestCase {
         XCTAssertEqual(try merged("A", "").description, "A")
         XCTAssertEqual(try merged("", "B").description, "B")
         XCTAssertEqual(try merged("A, B", "B").description, "A, B")
+        XCTAssertEqual(try merged("A", "A, B").description, "A, B")
         XCTAssertEqual(try merged("A", "B", issue: 8).issueNumber, 8, "the only issue is not lost")
     }
     func testMergeOfOverlappingEntriesKeepsTheLaterEnd() throws {
         _ = try db.merge(add("09:00", "12:00"), with: add("10:00", "11:00"))
         XCTAssertEqual(try times(), ["09:00–12:00 A"])
+    }
+    func testNoMergeAcrossTimeBookedOnAnotherEntry() throws {
+        try add("08:00", "11:30", "Q", project: q)
+        let a = try add("09:00", "10:00"), b = try add("12:00", "13:00", "B")
+        XCTAssertNil(try db.mergePartner(of: a, calendar: berlin))
+        XCTAssertThrowsError(try db.merge(a, with: b)) { XCTAssertEqual($0 as? EntryError, .changed) }
+        XCTAssertEqual(try all().count, 3)
+    }
+    func testUndoMergeRefusesWhenTheEntryWasEdited() throws {
+        let a = try add("09:00", "10:00"), b = try add("10:00", "11:00", "B")
+        let merged = try db.merge(a, with: b)
+        var edited = merged; edited.endUTC = at("13:00"); try db.update(edited)
+        XCTAssertThrowsError(try db.undoMerge(of: a, and: b, merged: merged)) { XCTAssertEqual($0 as? EntryError, .changed) }
+        XCTAssertEqual(try times(), ["09:00–13:00 A, B"])
     }
     func testMergeRefusesAChangedEntry() throws {
         let a = try add("09:00", "10:00"), b = try add("10:00", "11:00", "B")
@@ -112,8 +134,8 @@ final class SplitMergeTests: XCTestCase {
     func testUndoMergeBringsBothBack() throws {
         var a = try add("09:00", "10:00", "A", tags: ["x"]), b = try add("10:12", "11:00", "B", issue: 8, tags: ["z"])
         a.importedKey = "k1"; b.importedKey = "k2"; try db.update(a); try db.update(b); a = try stored(a); b = try stored(b)
-        _ = try db.merge(a, with: b)
-        try db.undoMerge(of: a, and: b)
+        let merged = try db.merge(a, with: b)
+        try db.undoMerge(of: a, and: b, merged: merged)
         let rows = try all()
         XCTAssertEqual(try times(), ["09:00–10:00 A", "10:12–11:00 B"])
         XCTAssertEqual(rows.map(\.tags), [["x"], ["z"]])

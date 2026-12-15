@@ -30,7 +30,7 @@ extension AppDatabase {
         try read { try Self.entries($0, overlapping: from, to, runningUntil: now) }
     }
 
-    private static func entries(_ db: Database, overlapping from: Date, _ to: Date, runningUntil: Date) throws -> [Entry] {
+    static func entries(_ db: Database, overlapping from: Date, _ to: Date, runningUntil: Date) throws -> [Entry] {
         let running: SQLExpression = Column("endUTC") == nil   // typed: next to a Bool, Swift would compare the Column itself
         return try Entry.filter(Column("deletedAt") == nil && Column("startUTC") < to)
             .filter(runningUntil > from ? Column("endUTC") > from || running : Column("endUTC") > from)
