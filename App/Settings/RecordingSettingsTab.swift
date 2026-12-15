@@ -5,6 +5,7 @@ struct RecordingSettingsTab: View {
     @Environment(AppState.self) private var state
     @AppStorage(DesktopRecorder.enabledKey) private var enabled = false
     @State private var sites: [LinkedSite] = []
+    @State private var removals: [Removal] = []
     @State private var newSite = ""
     @State private var newProject: Int64?
     private var recorder: DesktopRecorder { .shared }
@@ -37,6 +38,18 @@ struct RecordingSettingsTab: View {
                 Text("Time on these sites goes to the project. Counts from the moment you add a site.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let error = state.lastError { Text(error).font(.caption).foregroundStyle(.red) }
+            }
+            Section("Removed recordings") {
+                if removals.isEmpty { Text("Nothing removed.").foregroundStyle(.secondary) }
+                ForEach(removals) { removal in
+                    HStack {
+                        Text(removal.startUTC.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "en_GB"))))
+                        Text(timeRange(removal.startUTC, removal.endUTC)).monospacedDigit()
+                        Text(removal.label).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                        Button("Restore") { state.restoreRecording(removal.removedAt) }
+                    }
+                }
             }
         }
         .formStyle(.grouped)
@@ -81,6 +94,7 @@ struct RecordingSettingsTab: View {
 
     private func reload() {
         let projects = Set(state.projects.map(\.id))
+        removals = (try? state.db.removals()) ?? []
         sites = ((try? state.db.linkedSites()) ?? []).filter { projects.contains($0.projectId) }   // a deleted project's links do nothing
     }
 

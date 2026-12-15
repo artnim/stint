@@ -42,6 +42,11 @@ struct StintApp: App {
         }
         .defaultSize(width: 900, height: 600)
 
+        Window("Calendar", id: "calendar") {
+            CalendarView().environment(state)
+        }
+        .defaultSize(width: 1100, height: 720)
+
         Window("Reports", id: "reports") {
             ReportsView().environment(state)
         }

@@ -274,7 +274,7 @@ final class AppState {
     }
 
     func perform(_ block: () throws -> Void) {
-        do { try block(); lastError = nil } catch { lastError = "\(error)" }
+        do { try block(); lastError = nil } catch { lastError = Self.text(for: error) }
         refresh()
         scheduleSync()
     }
@@ -295,6 +295,49 @@ final class AppState {
             return "That time overlaps \"\(entry.description)\" (\(from)–\(to))."
         case nil: return "\(error)"
         }
+    }
+
+    /// Entries and open blocks in [from, to).
+    func calendarData(from: Date, to: Date) -> (entries: [Entry], blocks: [Block]) {
+        let now = Date()
+        let prompts = ActivityLog.read(at: NudgeController.defaultLogURL, maxBytes: 4_194_304)
+        do {
+            return (try db.entriesOverlapping(from: from, to: to, now: now),
+                    try db.blocks(from: from, to: to, prompts: prompts, now: now, calendar: .current))
+        } catch {
+            lastError = Self.text(for: error)
+            return ([], [])
+        }
+    }
+
+    /// nil when the booking was refused; lastError says why.
+    func book(_ booking: Booking) -> Entry? {
+        var entry: Entry?
+        perform { entry = try db.book(booking) }
+        return entry
+    }
+
+    /// Returns the removal's id for restoreRecording.
+    func removeRecording(_ block: Block) -> Date? {
+        var removal: Date?
+        performLocal { removal = try db.removeRecording(from: block.startUTC, to: block.endUTC) }
+        return removal
+    }
+
+    func restoreRecording(_ removedAt: Date) {
+        performLocal { try db.restoreRecording(removedAt: removedAt) }
+    }
+
+    /// What was in front while `entry` ran, the longest first; nothing under a minute.
+    func recorded(during entry: Entry) -> [(source: String, length: TimeInterval)] {
+        let end = entry.endUTC ?? Date()
+        var lengths: [String: TimeInterval] = [:]
+        for span in (try? db.spans(from: entry.startUTC, to: end)) ?? [] {
+            let text = span.clue.text
+            lengths[text.isEmpty ? span.app : "\(span.app), \(text)", default: 0]
+                += min(span.endUTC, end).timeIntervalSince(max(span.startUTC, entry.startUTC))
+        }
+        return lengths.filter { $0.value >= 60 }.map { (source: $0.key, length: $0.value) }.sorted { $0.length > $1.length }
     }
 
     func linkSite(_ site: String, to projectId: Int64) {

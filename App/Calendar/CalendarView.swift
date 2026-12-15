@@ -1,0 +1,250 @@
+import SwiftUI
+import TimeCore
+
+/// A booked entry or an open recording, as both calendar views show it.
+enum CalendarItem: Identifiable, Equatable {
+    case entry(Entry), block(Block)
+
+    var id: String {
+        switch self {
+        case .entry(let e): return "entry \(e.uuid)"
+        case .block(let b): return "block \(b.startUTC.timeIntervalSinceReferenceDate)"
+        }
+    }
+    var start: Date {
+        switch self {
+        case .entry(let e): return e.startUTC
+        case .block(let b): return b.startUTC
+        }
+    }
+    /// A running entry lasts until `now`.
+    func end(now: Date) -> Date {
+        switch self {
+        case .entry(let e): return e.endUTC ?? max(now, e.startUTC)
+        case .block(let b): return b.endUTC
+        }
+    }
+}
+
+struct CalendarActions {
+    var book: (Booking) -> Void
+    var remove: (Block) -> Void
+    var select: (CalendarItem?) -> Void
+}
+
+struct CalendarView: View {
+    private enum Mode: String, CaseIterable { case today = "Today", week = "Week" }
+    private enum Undo { case booking(Entry), removal(Date) }
+
+    @Environment(AppState.self) private var state
+    @AppStorage(DesktopRecorder.enabledKey) private var recording = false
+    @State private var mode = Mode.today
+    @State private var weekDay = Date()          // any moment in the week shown
+    @State private var entries: [Entry] = []
+    @State private var blocks: [Block] = []
+    @State private var selected: CalendarItem?
+    @State private var message = ""
+    @State private var undo: Undo?
+    @State private var undoToken = 0
+
+    static let calendar: Calendar = {
+        var c = Calendar(identifier: .iso8601)   // weeks start on Monday
+        c.timeZone = .autoupdatingCurrent
+        return c
+    }()
+
+    private var range: DateInterval {
+        Self.calendar.dateInterval(of: mode == .today ? .day : .weekOfYear, for: mode == .today ? state.now : weekDay)!
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar.padding(10)
+            Divider()
+            if blocks.isEmpty && !recording && DesktopRecorder.isAvailable {
+                HStack {
+                    Text("Desktop recording is off.")
+                    SettingsLink { Text("Turn it on in Settings → Recording") }
+                }
+                .font(.caption).foregroundStyle(.secondary).padding(8)
+                Divider()
+            }
+            HStack(spacing: 0) {
+                switch mode {
+                case .today: TodayView(entries: entries, blocks: blocks, day: range, actions: actions)
+                case .week: WeekView(entries: entries, blocks: blocks, week: range, selected: selected?.id, actions: actions)
+                }
+                if let selected {
+                    Divider()
+                    panel(selected).frame(width: 320)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear(perform: reload)
+        .onChange(of: range) { selected = nil; reload() }
+        .onChange(of: state.dataVersion) { reload() }
+        .onChange(of: state.recordingVersion) { reload() }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                reload()
+            }
+        }
+        .task(id: undoToken) {
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { undo = nil }
+        }
+    }
+
+    private var toolbar: some View {
+        HStack {
+            Picker("View", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) } }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+            if mode == .week {
+                Button { shift(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous week")
+                Text(weekTitle).font(.headline).frame(minWidth: 230)
+                Button { shift(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next week")
+                Button("This week") { weekDay = Date() }
+            } else {
+                Text(fmtDate(Day(range.start, calendar: Self.calendar), .en)).font(.headline)
+            }
+            Spacer()
+            if let undo {
+                Text(message).font(.caption)
+                Button("Undo") { perform(undo) }
+            }
+            if let error = state.lastError { Text(error).foregroundStyle(.red).font(.caption).lineLimit(2) }
+            Text(CalendarTotals(entries: entries, blocks: blocks, in: range, now: state.now).text).monospacedDigit()
+        }
+    }
+
+    private var weekTitle: String {
+        let days = range.start..<range.end.addingTimeInterval(-1)
+        return "Week \(Self.calendar.component(.weekOfYear, from: range.start)), "
+            + days.formatted(.interval.day().month(.wide).locale(Locale(identifier: "en_GB")))
+    }
+
+    @ViewBuilder private func panel(_ item: CalendarItem) -> some View {
+        ScrollView {
+            switch item {
+            case .block(let block):
+                BookingForm(block: block) { booking, site in book(booking, linking: site) } onRemove: { remove(block) }
+            case .entry(let entry):
+                EntryDetails(entry: entry)
+            }
+        }
+        .id(item.id)
+        .overlay(alignment: .topTrailing) {
+            Button { selected = nil } label: { Image(systemName: "xmark.circle") }
+                .buttonStyle(.borderless).accessibilityLabel("Close").padding(8)
+        }
+    }
+
+    // MARK: actions
+
+    private var actions: CalendarActions {
+        CalendarActions(book: { book($0, linking: nil) }, remove: remove, select: { selected = $0 })
+    }
+
+    private func reload() { (entries, blocks) = state.calendarData(from: range.start, to: range.end) }
+
+    private func shift(_ weeks: Int) { weekDay = Self.calendar.date(byAdding: .weekOfYear, value: weeks, to: weekDay)! }
+
+    private func book(_ booking: Booking, linking site: String?) {
+        guard let entry = state.book(booking) else { return }
+        if let site, let project = booking.projectId { state.linkSite(site, to: project) }
+        offerUndo(.booking(entry), "Booked on \(state.projectName(booking.projectId))")
+    }
+
+    private func remove(_ block: Block) {
+        guard let removal = state.removeRecording(block) else { return }
+        offerUndo(.removal(removal), "Recording removed")
+    }
+
+    private func offerUndo(_ action: Undo, _ text: String) {
+        selected = nil
+        (undo, message) = (action, text)
+        undoToken += 1
+    }
+
+    private func perform(_ action: Undo) {
+        switch action {
+        case .booking(let entry): state.delete(entry)
+        case .removal(let removal): state.restoreRecording(removal)
+        }
+        undo = nil
+    }
+}
+
+struct CalendarTotals {
+    var booked: TimeInterval
+    var open: TimeInterval
+
+    init(entries: [Entry], blocks: [Block], in range: DateInterval, now: Date) {
+        func length(_ item: CalendarItem) -> TimeInterval {
+            max(0, min(item.end(now: now), range.end).timeIntervalSince(max(item.start, range.start)))
+        }
+        booked = entries.reduce(0) { $0 + length(.entry($1)) }
+        open = blocks.reduce(0) { $0 + length(.block($1)) }
+    }
+
+    var text: String { "\(clock(booked)) booked" + (open > 0 ? " · \(clock(open)) open" : "") }
+}
+
+/// 5400 -> "1:30"
+func clock(_ seconds: TimeInterval) -> String {
+    let minutes = Int((seconds / 60).rounded())
+    return String(format: "%d:%02d", minutes / 60, minutes % 60)
+}
+
+func timeRange(_ start: Date, _ end: Date?) -> String {
+    "\(start.formatted(date: .omitted, time: .shortened))–\(end?.formatted(date: .omitted, time: .shortened) ?? "running")"
+}
+
+extension Block {
+    /// "Google Chrome, a/b #7"
+    var source: String { clue.isEmpty ? app : "\(app), \(clue)" }
+    var issueText: String? { issueNumber.map { "#\($0)" + (issueTitle.map { ": \($0)" } ?? "") } }
+    /// Books without a form: nothing is missing on the timesheet.
+    var isComplete: Bool { projectId != nil && issueTitle != nil }
+}
+
+/// A fixed colour per project; grey without one.
+func projectColor(_ id: Int64?) -> Color {
+    let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .indigo, .brown]
+    return id.map { palette[Int($0 % Int64(palette.count))] } ?? .gray
+}
+
+/// What was recorded underneath a booked entry, read-only.
+private struct EntryDetails: View {
+    @Environment(AppState.self) private var state
+    let entry: Entry
+    @State private var recorded: [(source: String, length: TimeInterval)] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(entry.description.isEmpty ? "—" : entry.description).font(.headline).padding(.trailing, 20)
+            Text(timeRange(entry.startUTC, entry.endUTC)).monospacedDigit()
+            Text(entry.projectId == nil ? "No project" : state.projectName(entry.projectId)).foregroundStyle(.secondary)
+            if !entry.tags.isEmpty { Text(entry.tags.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
+            Text("Recorded during this time").font(.caption).foregroundStyle(.secondary).padding(.top, 8)
+            if recorded.isEmpty { Text("Nothing recorded.").font(.caption) }
+            ForEach(recorded, id: \.source) { item in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(item.source)
+                    Spacer()
+                    Text(clock(item.length)).monospacedDigit()
+                }
+                .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .onAppear { recorded = state.recorded(during: entry) }
+    }
+}
+
+#Preview {
+    CalendarView().environment(AppState(db: .preview())).frame(width: 1100, height: 720)
+}

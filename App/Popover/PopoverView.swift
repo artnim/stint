@@ -40,6 +40,7 @@ struct PopoverView: View {
             }
             Divider()
             HStack {
+                Button("Calendar…") { open("calendar") }
                 Button("Entries…") { open("entries") }
                 Button("Reports…") { open("reports") }
                 SettingsLink { Text("Settings…") }
