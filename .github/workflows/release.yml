@@ -19,9 +19,12 @@ on:
 permissions:
   contents: write
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer   # the image defaults to 27.1
+
 jobs:
   release:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
         with:
@@ -96,7 +99,7 @@ jobs:
 
   testflight:
     needs: release
-    runs-on: macos-26   # Xcode 26: App Store Connect requires a current SDK for uploads
+    runs-on: xcode-27   # App Store Connect requires a current SDK for uploads
     steps:
       - uses: actions/checkout@v7
         with:

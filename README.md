@@ -221,6 +221,8 @@ rendering, CSV import, GitHub client); `App/` is a thin SwiftUI layer on top. Te
 
     cd TimeCore && swift test
 
+Pull requests run them too (`.github/workflows/tests.yml`).
+
 One test is environment-gated: `docs/parity.md` describes how the report was verified
 against an independent reference implementation. Design notes are in `docs/design.md`.
 
@@ -300,7 +302,7 @@ distribution certificate and profiles), and `MACOS_PROVISIONING_PROFILE_BASE64` 
 `Stint Developer ID` profile, see above).
 
 After the Mac release, a second job uploads the iPhone app, with the watch app and its
-complication inside, to TestFlight via `scripts/testflight.sh` (on a `macos-26` runner,
+complication inside, to TestFlight via `scripts/testflight.sh` (on an `xcode-27` runner,
 because App Store Connect requires a current SDK). The build number is the commit count, as
 on the Mac. `scripts/testflight.sh` also runs locally with the Apple ID signed in to Xcode;
 `--no-upload` stops after exporting the `.ipa`.

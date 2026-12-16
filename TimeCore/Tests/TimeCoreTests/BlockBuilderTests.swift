@@ -206,8 +206,10 @@ final class BlockBuilderTests: XCTestCase {
     }
     func testAWeekOfShortSpansIsFast() {
         let clues: [Clue] = [.app, pr(1845), localhost, qWork]
-        let spans = (0..<5000).map { i in
-            DesktopSpan(startUTC: at("2026-12-07 08:00") + Double(i * 30), endUTC: at("2026-12-07 08:00") + Double(i * 30 + 30), app: "X", clue: clues[i * 7 % 4])
+        let monday = at("2026-12-07 08:00")
+        let spans = (0..<5000).map { (i: Int) -> DesktopSpan in
+            let from = monday + Double(i * 30)
+            return DesktopSpan(startUTC: from, endUTC: from + 30, app: "X", clue: clues[i * 7 % 4])
         }
         let start = Date()
         XCTAssertFalse(blocks(spans).isEmpty)
