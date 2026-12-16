@@ -30,11 +30,12 @@ struct CalendarActions {
     var book: (Booking) -> Void
     var remove: (Block) -> Void
     var select: (CalendarItem?) -> Void
+    var retime: (Entry, Date, Date) -> Void
 }
 
 struct CalendarView: View {
     private enum Mode: String, CaseIterable { case today = "Today", week = "Week" }
-    private enum Undo { case booking(Entry), removal(Date), split(of: Entry, parts: (first: Entry, second: Entry)), merge(Entry, Entry, merged: Entry) }
+    private enum Undo { case booking(Entry), removal(Date), split(of: Entry, parts: (first: Entry, second: Entry)), merge(Entry, Entry, merged: Entry), retime(of: Entry, retimed: Entry) }
 
     @Environment(AppState.self) private var state
     @AppStorage(DesktopRecorder.enabledKey) private var recording = false
@@ -142,7 +143,7 @@ struct CalendarView: View {
             case .block(let block):
                 BookingForm(block: block) { booking, site in book(booking, linking: site, from: block.startUTC) } onRemove: { remove(block) }
             case .entry(let entry):
-                EntryDetails(entry: entry, onSplit: { split(entry, $0) }, onMerge: { merge(entry, $0) })
+                EntryDetails(entry: entry, onSplit: { split(entry, $0) }, onMerge: { merge(entry, $0) }, onRetime: { retime(entry, $0, $1) })
             }
         }
         .id(panelToken)
@@ -155,7 +156,7 @@ struct CalendarView: View {
     // MARK: actions
 
     private var actions: CalendarActions {
-        CalendarActions(book: { book($0, linking: nil, from: $0.startUTC) }, remove: remove, select: select)
+        CalendarActions(book: { book($0, linking: nil, from: $0.startUTC) }, remove: remove, select: select, retime: retime)
     }
 
     /// Choosing the open item again keeps what was typed, unless the recording has grown since.
@@ -196,6 +197,11 @@ struct CalendarView: View {
         offerUndo(.merge(entry, next, merged: merged), "Entries merged")
     }
 
+    private func retime(_ entry: Entry, _ start: Date, _ end: Date) {
+        guard let retimed = state.retime(entry, from: start, to: end) else { return }
+        offerUndo(.retime(of: entry, retimed: retimed), "Times changed")
+    }
+
     /// Closes the form of the block at `blockStart`; a form open for another one keeps what was typed.
     private func offerUndo(_ action: Undo, _ text: String, closing blockStart: Date? = nil) {
         if case .block(let open) = selected, open.startUTC == blockStart { selected = nil }
@@ -209,6 +215,7 @@ struct CalendarView: View {
         case .removal(let removal): state.restoreRecording(removal)
         case .split(let entry, let parts): state.undoSplit(of: entry, parts: parts)
         case .merge(let first, let second, let merged): state.undoMerge(of: first, and: second, merged: merged)
+        case .retime(let entry, let retimed): state.undoRetime(of: entry, retimed: retimed)
         }
         undo = nil
     }
@@ -235,6 +242,13 @@ func clock(_ seconds: TimeInterval) -> String {
     return String(format: "%d:%02d", minutes / 60, minutes % 60)
 }
 
+/// The time of `picked` on `day`, without seconds. An end at 0:00 is the midnight after it.
+func clockTime(_ picked: Date, on day: Date, isEnd: Bool = false) -> Date {
+    let cal = CalendarView.calendar, time = cal.dateComponents([.hour, .minute], from: picked)
+    if isEnd, time.hour == 0, time.minute == 0 { return cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: day))! }
+    return cal.date(bySettingHour: time.hour!, minute: time.minute!, second: 0, of: day) ?? picked
+}
+
 func timeRange(_ start: Date, _ end: Date?) -> String {
     "\(start.formatted(date: .omitted, time: .shortened))–\(end?.formatted(date: .omitted, time: .shortened) ?? "running")"
 }
@@ -253,12 +267,15 @@ func projectColor(_ id: Int64?) -> Color {
     return id.map { palette[Int($0 % Int64(palette.count))] } ?? .gray
 }
 
-/// A booked entry: split it, merge it with the next one, and see what was recorded underneath.
+/// A booked entry: change its times, split it, merge it with the next one, and see what was recorded underneath.
 private struct EntryDetails: View {
     @Environment(AppState.self) private var state
     let entry: Entry
     let onSplit: (Booking) -> Void
     let onMerge: (Entry) -> Void
+    let onRetime: (Date, Date) -> Void
+    @State private var newStart: Date?          // set once edited
+    @State private var newEnd: Date?
     @State private var recorded: [(source: String, length: TimeInterval)] = []
     @State private var partner: Entry?
     @State private var splitting = false
@@ -274,7 +291,7 @@ private struct EntryDetails: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(entry.description.isEmpty ? "—" : entry.description).font(.headline).padding(.trailing, 20)
-            Text(timeRange(entry.startUTC, entry.endUTC)).monospacedDigit()
+            if let end = entry.endUTC { times(end) } else { Text(timeRange(entry.startUTC, nil)).monospacedDigit() }
             Text(entry.projectId == nil ? "No project" : state.projectName(entry.projectId)).foregroundStyle(.secondary)
             if !entry.tags.isEmpty { Text(entry.tags.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
             if let end = entry.endUTC {
@@ -305,6 +322,26 @@ private struct EntryDetails: View {
         .padding(12)
         .onAppear { recorded = state.recorded(during: entry); partner = state.mergePartner(of: entry) }
         .onChange(of: state.dataVersion) { partner = state.mergePartner(of: entry) }
+    }
+
+    /// Applied with the button, not while typing: times on the way there could overlap another entry.
+    @ViewBuilder private func times(_ oldEnd: Date) -> some View {
+        let cal = CalendarView.calendar, day = cal.startOfDay(for: entry.startUTC)
+        let overMidnight = oldEnd > cal.date(byAdding: .day, value: 1, to: day)!   // then the date is shown and editable too
+        let parts: DatePickerComponents = overMidnight ? [.date, .hourAndMinute] : .hourAndMinute
+        let start = newStart ?? entry.startUTC, end = newEnd ?? oldEnd
+        let layout = overMidnight ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+            DatePicker("From", selection: Binding(get: { start }, set: { newStart = clockTime($0, on: overMidnight ? $0 : day) }), displayedComponents: parts)
+            DatePicker("To", selection: Binding(get: { end }, set: { newEnd = clockTime($0, on: overMidnight ? $0 : day, isEnd: !overMidnight) }),
+                       displayedComponents: parts)
+        }
+        if newStart != nil || newEnd != nil {
+            HStack {
+                Button("Cancel") { (newStart, newEnd) = (nil, nil) }
+                Button("Save times") { onRetime(start, end) }.keyboardShortcut(.defaultAction).disabled(end <= start)
+            }
+        }
     }
 }
 

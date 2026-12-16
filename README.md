@@ -161,7 +161,11 @@ or a week. *Book* creates a normal entry, Ã— removes a recording, and Settings â
 restores it. Deleting a booked entry brings the recording back. Click a booked entry to
 split it at any minute or to merge it with the next one of the same project and day; a gap
 between the two becomes booked time. Report presets that round every entry, like "Monthly
-timesheet", can bill a different total afterwards.
+timesheet", can bill a different total afterwards. The start and end can be changed there too.
+
+In the week view, drag a booked entry to move it, also to another day, or drag its top or
+bottom edge to change the start or end. Times land on 5 minutes; the side panel takes any
+minute. Time that is booked on another entry is refused.
 
 Recording pauses after 5 minutes without input and while the screen is locked. A pause of
 up to 15 minutes without input still counts when the same work is in front before and

@@ -189,6 +189,20 @@ Added and approved by Martin on 2026-12-15. In the Calendar's side panel of a fi
   the same solidtime file again brings a merged-away entry back, as after a deletion.
 - Not included: running timers, other projects or days, the Entries window, the iPhone.
 
+### R33 Move and stretch booked entries
+
+Requested by Martin on 2026-12-16; the details are *my call*.
+
+- **Week view:** drag a finished entry to move it, also to another day shown; drag its top or
+  bottom edge to change the start or end. Times land on 5 minutes, a move keeps the exact
+  length, and a move to another day alone keeps the exact time.
+- **Side panel:** start and end are editable to the minute and applied with "Save times". An
+  entry over midnight shows the dates too.
+- Refused when the new time is booked on another entry, unless the two overlapped before. Next
+  to an entry that keeps seconds, an overlap under a minute closes up instead.
+- Refused when the entry changed since it was shown; Undo too.
+- Not included: running timers, dragging in the Today list (it has no time axis), open blocks.
+
 ## 2. Screens
 
 **Calendar window**, opened by "Calendar…" in the popover footer, with a Today | Week
