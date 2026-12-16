@@ -45,4 +45,14 @@ final class ActivityLogTests: XCTestCase {
         XCTAssertEqual(ActivityLog.read(at: url, maxBytes: size * 2).count, 2)              // cut on a line boundary
         XCTAssertEqual(ActivityLog.read(at: url).count, 10)                                 // smaller than the limit
     }
+
+    func testReadSkipsLinesBeforeSince() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("log-\(UUID().uuidString).tsv")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try ["2026-12-14T23:59:59Z", "2026-12-15T08:00:00Z", "2026-12-15T09:00:00Z"]
+            .map { "\($0)\t/x\tmain\tgit@github.com:a/b.git\n" }.joined().write(to: url, atomically: true, encoding: .utf8)
+        let since = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-15T08:00:00Z"))
+        XCTAssertEqual(ActivityLog.read(at: url, since: since).map(\.date), [since, since + 3600])
+        XCTAssertEqual(ActivityLog.read(at: url).count, 3)
+    }
 }

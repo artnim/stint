@@ -9,6 +9,8 @@ final class AppState {
     var running: Entry?
     /// Bumped on every refresh(); lets views regenerate derived data (e.g. the report PDF).
     var dataVersion = 0
+    /// Bumped when recordings are removed or restored or a site is linked: local changes that need no refresh() and no sync.
+    private(set) var recordingVersion = 0
     var recents: [RecentItem] = []
     var projects: [Project] = []
     var clients: [Client] = []
@@ -93,6 +95,15 @@ final class AppState {
         return defaultDatabaseURL
     }
 
+    /// Debug builds only: a separate database that never syncs, for trying things out.
+    private static var testDatabasePath: String? {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["STINT_TEST_DB"]
+        #else
+        return nil
+        #endif
+    }
+
     init(db: AppDatabase) {
         self.db = db
         refresh()
@@ -107,6 +118,11 @@ final class AppState {
     /// Opens the configured database; on a migration failure shows the error and quits (spec §7).
     static func load() -> AppState {
         do {
+            if let path = testDatabasePath {
+                let state = AppState(db: try AppDatabase.open(at: URL(fileURLWithPath: path)))
+                shared = state
+                return state
+            }
             let state = AppState(db: try AppDatabase.open(at: databaseURL))
             state.startSync()
             return state
@@ -127,6 +143,7 @@ final class AppState {
     }
 
     func reopen(at url: URL) throws {
+        guard Self.testDatabasePath == nil else { throw CocoaError(.featureUnsupported) }   // would start syncing test data
         db = try AppDatabase.open(at: url)
         UserDefaults.standard.set(url.path, forKey: "databasePath")
         let transport = CloudKitTransport(database: db)
@@ -257,9 +274,110 @@ final class AppState {
     }
 
     func perform(_ block: () throws -> Void) {
-        do { try block(); lastError = nil } catch { lastError = "\(error)" }
+        do { try block(); lastError = nil } catch { lastError = Self.text(for: error) }
         refresh()
         scheduleSync()
+    }
+
+    /// Like perform, for recordings and linked sites, which stay on this Mac.
+    private func performLocal(_ block: () throws -> Void) {
+        do { try block(); lastError = nil } catch { lastError = Self.text(for: error) }
+        recordingVersion += 1
+    }
+
+    private static func text(for error: Error) -> String {
+        switch error as? EntryError {
+        case .splitOutside: return "The split time must be inside the entry."
+        case .changed: return "Nothing was done: the entry was changed in the meantime."
+        case nil: break
+        }
+        switch error as? RecordingError {
+        case .invalidSite(let input): return "\"\(input)\" is not a site. Enter a host like staging.example.com."
+        case .endNotAfterStart: return "End must be after start."
+        case .overlaps(let entry):
+            let from = entry.startUTC.formatted(date: .omitted, time: .shortened)
+            let to = entry.endUTC?.formatted(date: .omitted, time: .shortened) ?? "running"
+            return "That time overlaps \"\(entry.description)\" (\(from)–\(to))."
+        case nil: return "\(error)"
+        }
+    }
+
+    /// Entries and open blocks in [from, to).
+    func calendarData(from: Date, to: Date) -> (entries: [Entry], blocks: [Block]) {
+        let now = Date()
+        // a day more than shown: a recording can begin the evening before
+        let prompts = ActivityLog.read(at: NudgeController.defaultLogURL, maxBytes: 4_194_304, since: from - 86400)
+        do {
+            return (try db.entriesOverlapping(from: from, to: to, now: now),
+                    try db.blocks(from: from, to: to, prompts: prompts, now: now, calendar: .current))
+        } catch {
+            lastError = Self.text(for: error)
+            return ([], [])
+        }
+    }
+
+    /// nil when the booking was refused; lastError says why.
+    func book(_ booking: Booking) -> Entry? {
+        var entry: Entry?
+        perform { entry = try db.book(booking) }
+        return entry
+    }
+
+    /// Returns both parts; nil when refused, lastError says why.
+    func split(_ entry: Entry, second: Booking) -> (first: Entry, second: Entry)? {
+        var parts: (first: Entry, second: Entry)?
+        perform { parts = try db.split(entry, second: second) }
+        return parts
+    }
+
+    func undoSplit(of entry: Entry, parts: (first: Entry, second: Entry)) {
+        perform { try db.undoSplit(of: entry, parts: parts) }
+    }
+
+    func mergePartner(of entry: Entry) -> Entry? {
+        (try? db.mergePartner(of: entry, calendar: .current)) ?? nil
+    }
+
+    /// Returns the merged entry; nil when refused, lastError says why.
+    func merge(_ first: Entry, with second: Entry) -> Entry? {
+        var merged: Entry?
+        perform { merged = try db.merge(first, with: second) }
+        return merged
+    }
+
+    func undoMerge(of first: Entry, and second: Entry, merged: Entry) {
+        perform { try db.undoMerge(of: first, and: second, merged: merged) }
+    }
+
+    /// Returns the removal's id for restoreRecording.
+    func removeRecording(_ block: Block) -> Date? {
+        var removal: Date?
+        performLocal { removal = try db.removeRecording(from: block.startUTC, to: block.endUTC) }
+        return removal
+    }
+
+    func restoreRecording(_ removedAt: Date) {
+        performLocal { try db.restoreRecording(removedAt: removedAt) }
+    }
+
+    /// What was in front while `entry` ran, the longest first; nothing under a minute.
+    func recorded(during entry: Entry) -> [(source: String, length: TimeInterval)] {
+        let end = entry.endUTC ?? Date()
+        var lengths: [String: TimeInterval] = [:]
+        for span in (try? db.spans(from: entry.startUTC, to: end)) ?? [] {
+            let text = span.clue.text
+            lengths[text.isEmpty ? span.app : "\(span.app), \(text)", default: 0]
+                += min(span.endUTC, end).timeIntervalSince(max(span.startUTC, entry.startUTC))
+        }
+        return lengths.filter { $0.value >= 60 }.map { (source: $0.key, length: $0.value) }.sorted { $0.length > $1.length }
+    }
+
+    func linkSite(_ site: String, to projectId: Int64) {
+        performLocal { try db.linkSite(site, projectId: projectId) }
+    }
+
+    func unlinkSite(_ site: String) {
+        performLocal { try db.unlinkSite(site) }
     }
 
     func entries(year: Int, month: Int) -> [Entry] {

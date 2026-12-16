@@ -4,10 +4,16 @@ import TimeCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.registerForRemoteNotifications()
-        if !isRunningForPreviews, let state = AppState.shared { NudgeController.shared.start(state: state) }
+        if !isRunningForPreviews, let state = AppState.shared {
+            NudgeController.shared.start(state: state)
+            DesktopRecorder.shared.start(state: state)
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in await AppState.shared?.syncNow(reason: "active") }
         }
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        DesktopRecorder.shared.stop()
     }
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
         if CloudKitTransport.isSyncNotification(userInfo) {
@@ -35,6 +41,11 @@ struct StintApp: App {
             EntriesView().environment(state)
         }
         .defaultSize(width: 900, height: 600)
+
+        Window("Calendar", id: "calendar") {
+            CalendarView().environment(state)
+        }
+        .defaultSize(width: 1100, height: 720)
 
         Window("Reports", id: "reports") {
             ReportsView().environment(state)

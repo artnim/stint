@@ -40,6 +40,9 @@ Requires macOS 14 or newer.
 - **Nudges.** Optional notifications, Mac only, that tell you when the timer and your work
   disagree: you are prompting Claude Code in a project with no timer running, or the timer
   runs on another project. Stint never starts or stops a timer by itself.
+- **Desktop recording and calendar.** Optional, Mac only: Stint notes which app and which
+  pull request, repository or site was in front, and a Calendar window (today and week)
+  offers the time no entry covers, to book with a click or remove.
 
 ## Install
 
@@ -120,6 +123,51 @@ notification shows that time. To set it up:
 The sandboxed build will ask for the file instead of reading the fixed path; see
 `docs/specs/2026-12-01-nudges-design.md`.
 
+## Desktop recording
+
+For work that leaves no trace in a timer: reviewing pull requests, coding in Rider or
+VS Code, testing in the browser. It is off by default; turn it on per Mac in Settings →
+Recording. No entry is ever created without a click.
+
+**What is stored.** The name of the front app, with start and end, plus:
+
+- GitHub pages in Chrome, Brave, Safari and Chrome apps: `owner/repo` and the issue or
+  pull request number
+- local pages: `localhost:port`
+- sites you linked to a project: the host
+- VS Code and Rider: the GitHub repository and branch, or the folder name
+
+Never stored: window titles, full addresses, file paths, page contents, keystrokes,
+screenshots, and the host of any other site. Private windows in Chrome and Brave are only
+the browser's name; Safari does not tell which windows are private, so the list above
+applies to them too.
+
+Recordings stay in the database on this Mac and never sync. They are kept for the current
+month and the two before it, then deleted; copies you make of the database file contain
+the recordings of that moment.
+
+**Permissions.** macOS asks for Accessibility (nothing is recorded without it) and, the
+first time a browser is in front, for Automation of that browser (without it, only the
+browser's name is recorded).
+
+**From recording to project.** A repository gives the project it is mapped to, a pull
+request address or a branch name with the number of a known issue gives the issue. Link
+staging or production to a project in Settings → Recording; this counts from then on, not
+for earlier recordings. Time in the terminal gets its project from the prompt log (see
+Nudges), if you have set that up.
+
+**Calendar.** *Calendar…* in the popover shows booked entries and open recordings for today
+or a week. *Book* creates a normal entry, × removes a recording, and Settings → Recording
+restores it. Deleting a booked entry brings the recording back. Click a booked entry to
+split it at any minute or to merge it with the next one of the same project and day; a gap
+between the two becomes booked time. Report presets that round every entry, like "Monthly
+timesheet", can bill a different total afterwards.
+
+Recording pauses after 5 minutes without input and while the screen is locked. A pause of
+up to 15 minutes without input still counts when the same work is in front before and
+after it, so reading is not lost. Pieces shorter than 5 minutes join the work next to
+them.
+
 ## Where the data is
 
 `~/Library/Application Support/Stint/stint.sqlite`, a plain SQLite file you
@@ -177,7 +225,9 @@ One test is environment-gated: `docs/parity.md` describes how the report was ver
 against an independent reference implementation. Design notes are in `docs/design.md`.
 
 The Debug configuration signs automatically with the team, because the iCloud entitlement
-needs a real identity. Contributors without a team can build with
+needs a real identity. To try things without touching your data, quit Stint and
+run `open -n --env STINT_TEST_DB=/path/to/test.sqlite build/Build/Products/Debug/Stint.app`:
+a Debug build then opens that file and never syncs. Contributors without a team can build with
 `xcodebuild ... CODE_SIGNING_ALLOWED=NO`, which skips signing; sync is then off.
 
 ### Release build

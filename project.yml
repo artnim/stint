@@ -23,6 +23,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
+        NSAppleEventsUsageDescription: "Stint reads the address of the front browser tab to recognise pull requests and sites you linked to a project."
         NSHumanReadableCopyright: ""
     settings:
       base:

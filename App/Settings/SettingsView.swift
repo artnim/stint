@@ -7,6 +7,7 @@ struct SettingsView: View {
             GeneralSettingsTab().tabItem { Label("General", systemImage: "gear") }
             ProjectsSettingsTab().tabItem { Label("Projects", systemImage: "folder") }
             GitHubSettingsTab().tabItem { Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
+            if DesktopRecorder.isAvailable { RecordingSettingsTab().tabItem { Label("Recording", systemImage: "record.circle") } }
             ImportSettingsTab().tabItem { Label("Import", systemImage: "square.and.arrow.down") }
         }
         .frame(width: 680, height: 480)

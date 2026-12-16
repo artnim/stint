@@ -6,7 +6,7 @@ public let isRunningForPreviews = ProcessInfo.processInfo.environment["XCODE_RUN
 
 extension AppDatabase {
     /// An in-memory database with a little of everything, for SwiftUI previews: a client, a project with a
-    /// repo and two assigned issues, three finished entries today and a stint running for 25 minutes.
+    /// repo and two assigned issues, three finished entries today, three desktop recordings and a stint running for 25 minutes.
     /// Never touches the real database or iCloud.
     public static func preview() -> AppDatabase {
         let db = try! AppDatabase.inMemory()
@@ -33,6 +33,15 @@ extension AppDatabase {
         }
         try! db.start(description: "#1427: Favorites & Images: move API access", projectId: project.id, repoId: repo.id,
                       issueNumber: 1427, issueTitle: "Favorites & Images: move API access", at: now.addingTimeInterval(-25 * 60))
+        let recordings: [(String, Clue, TimeInterval, TimeInterval)] = [   // app, clue, start and end before now (minutes)
+            ("Google Chrome", .repo("artnim/stint", number: 1452, branch: nil), 300, 240),
+            ("Slack", .app, 130, 120),
+            ("Google Chrome", .site("localhost:5005"), 60, 25),
+        ]
+        for (app, clue, from, to) in recordings {
+            var span = DesktopSpan(startUTC: now.addingTimeInterval(-from * 60), endUTC: now.addingTimeInterval(-to * 60), app: app, clue: clue)
+            try! db.insertSpan(&span)
+        }
         return db
     }
 }

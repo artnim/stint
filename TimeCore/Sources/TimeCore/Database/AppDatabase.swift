@@ -171,6 +171,27 @@ public final class AppDatabase {
             }
             try db.execute(sql: "CREATE UNIQUE INDEX assignedIssues_uuid ON assignedIssues(uuid)")
         }
+        // R24, R27: desktop recordings and linked sites. Local to this Mac, never synced.
+        m.registerMigration("v6-desktop-recording") { db in
+            try db.create(table: "desktopSpan") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("startUTC", .datetime).notNull()
+                t.column("endUTC", .datetime).notNull()
+                t.column("app", .text).notNull()
+                t.column("repo", .text)
+                t.column("number", .integer)
+                t.column("branch", .text)
+                t.column("site", .text)
+                t.column("folder", .text)
+                t.column("endReason", .text).notNull()
+                t.column("removedAt", .datetime)
+            }
+            try db.execute(sql: "CREATE INDEX desktopSpan_start ON desktopSpan(startUTC)")
+            try db.create(table: "linkedSite") { t in
+                t.column("site", .text).primaryKey()
+                t.belongsTo("project", onDelete: .cascade).notNull()
+            }
+        }
         return m
     }
 }
