@@ -173,7 +173,7 @@ final class BlockBuilderTests: XCTestCase {
     func testMidnightAndDaylightSaving() {
         let result = blocks([span("2026-10-24 23:00", "2026-10-25 04:00", "Rider", pr(1845))])
         check(result, ["23:00–00:00 P #1845", "00:00–04:00 P #1845"])
-        XCTAssertEqual(result.map { $0.endUTC.timeIntervalSince($0.startUTC) }, [3600, 5 * 3600])
+        XCTAssertEqual(result.map { $0.endUTC.timeIntervalSince($0.startUTC) }, [3600, 5.0 * 3600])
     }
     func testOverlappingSpansCountOnce() {   // the clock was set back
         check(blocks([span("09:00", "10:00", "Slack"), span("09:30", "10:30", "Rider", pr(1845))]), ["09:00–10:00 none", "10:00–10:30 P #1845"])
