@@ -349,6 +349,17 @@ final class AppState {
         perform { try db.undoMerge(of: first, and: second, merged: merged) }
     }
 
+    /// Returns the entry with its new times; nil when refused, lastError says why.
+    func retime(_ entry: Entry, from start: Date, to end: Date) -> Entry? {
+        var retimed: Entry?
+        perform { retimed = try db.retime(entry, from: start, to: end) }
+        return retimed
+    }
+
+    func undoRetime(of entry: Entry, retimed: Entry) {
+        perform { try db.undoRetime(of: entry, retimed: retimed) }
+    }
+
     /// Returns the removal's id for restoreRecording.
     func removeRecording(_ block: Block) -> Date? {
         var removal: Date?

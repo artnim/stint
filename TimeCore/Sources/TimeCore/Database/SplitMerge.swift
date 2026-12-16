@@ -89,13 +89,13 @@ extension AppDatabase {
     }
 
     /// The row as a later read returns it: the database keeps milliseconds, the record in memory has more.
-    private static func stored(_ entry: Entry, _ db: Database) throws -> Entry {
+    static func stored(_ entry: Entry, _ db: Database) throws -> Entry {
         guard let row = try Entry.fetchOne(db, key: entry.id) else { throw EntryError.changed }
         return row
     }
 
     /// The stored row, if it is finished and still what the user saw.
-    private static func unchanged(_ entry: Entry, _ db: Database) throws -> Entry {
+    static func unchanged(_ entry: Entry, _ db: Database) throws -> Entry {
         guard let row = try Entry.fetchOne(db, key: entry.id), row == entry, row.deletedAt == nil, row.endUTC != nil else { throw EntryError.changed }
         return row
     }

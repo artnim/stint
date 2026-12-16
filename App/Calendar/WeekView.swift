@@ -1,7 +1,7 @@
 import SwiftUI
 import TimeCore
 
-/// One column per day: entries solid, open recordings dashed in the gaps.
+/// One column per day: entries solid, open recordings dashed in the gaps. Finished entries are moved and stretched by mouse.
 struct WeekView: View {
     @Environment(AppState.self) private var state
     let entries: [Entry]
@@ -9,6 +9,11 @@ struct WeekView: View {
     let week: DateInterval
     let selected: CalendarItem.ID?
     let actions: CalendarActions
+
+    /// The entry held by the mouse, and where it would land.
+    private struct Drag { let entry: Entry, range: DateInterval }
+    @GestureState private var drag: Drag?
+    @State private var hovered: String?         // uuid of the entry under the mouse
 
     private static let hourHeight: CGFloat = 48
     private static let axisWidth: CGFloat = 44
@@ -45,7 +50,7 @@ struct WeekView: View {
                 ScrollView {
                     HStack(alignment: .top, spacing: 0) {
                         hours
-                        ForEach(days) { column($0) }
+                        ForEach(days) { column($0, days) }
                     }
                 }
                 .onAppear { scroll(proxy, days) }
@@ -75,7 +80,7 @@ struct WeekView: View {
         }
     }
 
-    private func column(_ day: DayColumn) -> some View {
+    private func column(_ day: DayColumn, _ days: [DayColumn]) -> some View {
         let sorted = day.entries.sorted { $0.startUTC < $1.startUTC }
         let places = lanes(sorted.map { ($0.startUTC, CalendarItem.entry($0).end(now: state.now)) })
         return GeometryReader { geo in
@@ -86,10 +91,14 @@ struct WeekView: View {
                 }
                 ForEach(Array(zip(sorted, places)), id: \.0.uuid) { e, place in
                     let w = width / CGFloat(place.count)
-                    entryBox(e, day.range).frame(width: max(w - 1, 1)).offset(x: 2 + w * CGFloat(place.lane), y: y(e.startUTC, day.range))
+                    entryBox(e, day.range, columnWidth: geo.size.width, days: days.map(\.range)).frame(width: max(w - 1, 1)).offset(x: 2 + w * CGFloat(place.lane), y: y(e.startUTC, day.range))
                 }
                 ForEach(day.blocks) { b in
                     blockBox(b, day.range).frame(width: max(width, 1)).offset(x: 2, y: y(b.startUTC, day.range))
+                }
+                if let drag, drag.range.start < day.range.end, drag.range.end > day.range.start {
+                    entryLabel(drag.entry, drag.range.start, drag.range.end, day.range).frame(width: max(width, 1))
+                        .offset(x: 2, y: y(drag.range.start, day.range)).allowsHitTesting(false)
                 }
             }
         }
@@ -98,16 +107,68 @@ struct WeekView: View {
         .overlay(alignment: .leading) { Divider() }
     }
 
-    private func entryBox(_ e: Entry, _ day: DateInterval) -> some View {
-        let end = CalendarItem.entry(e).end(now: state.now), color = projectColor(e.projectId)
-        return Button { actions.select(.entry(e)) } label: {
-            label(e.description.isEmpty ? "—" : e.description, state.projectName(e.projectId), timeRange(e.startUTC, e.endUTC), height(e.startUTC, end, day))
-                .background(color.opacity(0.28), in: RoundedRectangle(cornerRadius: 4))
-                .overlay(alignment: .leading) { color.frame(width: 3).clipShape(RoundedRectangle(cornerRadius: 1)) }
+    private func entryBox(_ e: Entry, _ day: DateInterval, columnWidth: CGFloat, days: [DateInterval]) -> some View {
+        Button { actions.select(.entry(e)) } label: {
+            entryLabel(e, e.startUTC, e.endUTC, day)
                 .overlay { outline(CalendarItem.entry(e).id) }
+                .overlay(alignment: .top) { if hovered == e.uuid, grip(e, day, atStart: true) > 0 { handle } }
+                .overlay(alignment: .bottom) { if hovered == e.uuid, grip(e, day, atStart: false) > 0 { handle } }
         }
         .buttonStyle(.plain)
+        .opacity(drag?.entry.uuid == e.uuid ? 0.35 : 1)
         .help("\(timeRange(e.startUTC, e.endUTC)) \(e.description)")
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point):
+                hovered = e.uuid
+                (part(e, day, at: point.y) == .move ? NSCursor.arrow : .resizeUpDown).set()
+            case .ended:
+                if hovered == e.uuid { hovered = nil }
+                NSCursor.arrow.set()
+            }
+        }
+        .highPriorityGesture(DragGesture(minimumDistance: 3)
+            .updating($drag) { value, drag, _ in
+                drag = target(e, day, value, columnWidth, days).map { Drag(entry: e, range: $0) }
+            }
+            .onEnded { value in
+                guard let range = target(e, day, value, columnWidth, days), range.start != e.startUTC || range.end != e.endUTC else { return }
+                actions.retime(e, range.start, range.end)
+            }, including: e.endUTC == nil ? .subviews : .all)
+    }
+
+    private func entryLabel(_ e: Entry, _ start: Date, _ end: Date?, _ day: DateInterval) -> some View {
+        let color = projectColor(e.projectId)
+        return label(e.description.isEmpty ? "—" : e.description, state.projectName(e.projectId), timeRange(start, end),
+                     height(start, end ?? max(state.now, start), day))
+            .background(color.opacity(0.28), in: RoundedRectangle(cornerRadius: 4))
+            .overlay(alignment: .leading) { color.frame(width: 3).clipShape(RoundedRectangle(cornerRadius: 1)) }
+    }
+
+    private var handle: some View {
+        Capsule().fill(Color.primary.opacity(0.5)).frame(width: 20, height: 2).padding(.vertical, 1)
+    }
+
+    // MARK: dragging
+
+    /// Height of the strip that stretches the entry; 0 when it is running or that end lies on another day.
+    private func grip(_ e: Entry, _ day: DateInterval, atStart: Bool) -> CGFloat {
+        guard let end = e.endUTC, atStart ? e.startUTC >= day.start : end <= day.end else { return 0 }
+        return min(6, height(e.startUTC, end, day) / 3)
+    }
+
+    private func part(_ e: Entry, _ day: DateInterval, at y: CGFloat) -> DragPart {
+        if y < grip(e, day, atStart: true) { return .start }
+        let bottom = grip(e, day, atStart: false)
+        return bottom > 0 && y > height(e.startUTC, e.endUTC ?? state.now, day) - bottom ? .end : .move
+    }
+
+    private func target(_ e: Entry, _ day: DateInterval, _ value: DragGesture.Value, _ columnWidth: CGFloat, _ days: [DateInterval]) -> DateInterval? {
+        guard let end = e.endUTC, let column = days.firstIndex(of: day) else { return nil }
+        let other = min(max(column + Int((value.translation.width / columnWidth).rounded()), 0), days.count - 1)
+        return dragged(DateInterval(start: e.startUTC, end: end), part(e, day, at: value.startLocation.y),
+                       minutes: value.translation.height / Self.hourHeight * 60,
+                       days: calendar.dateComponents([.day], from: day.start, to: days[other].start).day!, in: day, calendar: calendar)
     }
 
     private func blockBox(_ b: Block, _ day: DateInterval) -> some View {

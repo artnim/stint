@@ -129,14 +129,11 @@ struct BookingForm: View {
     private func time(_ key: WritableKeyPath<Booking, Date>) -> Binding<Date> {
         Binding(get: { booking[keyPath: key] }, set: { picked in
             let cal = CalendarView.calendar, day = cal.startOfDay(for: start)
-            let time = cal.dateComponents([.hour, .minute], from: picked)
-            let isMidnight = time.hour == 0 && time.minute == 0
-            func on(_ day: Date) -> Date { cal.date(bySettingHour: time.hour!, minute: time.minute!, second: 0, of: day) ?? picked }
-            let nextDay = cal.date(byAdding: .day, value: 1, to: day)!
             if key == \.endUTC {
-                booking.endUTC = isMidnight ? nextDay : on(day)
+                booking.endUTC = clockTime(picked, on: day, isEnd: true)
             } else {
-                booking.startUTC = splitEnd.map { on(day) <= start && on(nextDay) < $0 } == true ? on(nextDay) : on(day)
+                let today = clockTime(picked, on: day), tomorrow = clockTime(picked, on: cal.date(byAdding: .day, value: 1, to: day)!)
+                booking.startUTC = splitEnd.map { today <= start && tomorrow < $0 } == true ? tomorrow : today
             }
         })
     }
