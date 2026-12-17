@@ -312,7 +312,8 @@ commit count, as on the Mac. `scripts/testflight.sh` also runs locally with the 
 
 All workflows run on the self-hosted runner Milliways. It must be on and logged in, with
 XcodeGen installed and a current Xcode selected (`xcode-select`), because App Store Connect
-requires a current SDK. Tests do not run for pull requests from forks.
+requires a current SDK. Keep the repository private, or require approval for all outside pull
+requests first: the runner is a personal Mac.
 
     git tag v0.1.0 && git push origin v0.1.0
 
