@@ -19,19 +19,13 @@ on:
 permissions:
   contents: write
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer   # the image defaults to 27.1
-
 jobs:
   release:
-    runs-on: xcode-27
+    runs-on: self-hosted   # Milliways
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # build number = commit count
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
 
       - name: Run TimeCore tests
         run: swift test
@@ -97,16 +91,19 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" dist/Stint-*.dmg \
             --title "Stint ${GITHUB_REF_NAME#v}" --generate-notes
 
+      - name: Remove signing certificate
+        if: always()   # the runner is a real Mac: also takes the keychain off the user's search list
+        run: |
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/AuthKey.p8"
+          [ ! -f "$RUNNER_TEMP/build.keychain-db" ] || security delete-keychain "$RUNNER_TEMP/build.keychain-db"
+
   testflight:
     needs: release
-    runs-on: xcode-27   # App Store Connect requires a current SDK for uploads
+    runs-on: self-hosted   # Milliways; App Store Connect requires a current SDK for uploads
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # build number = commit count
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
 
       - name: Archive and upload to TestFlight
         env:
@@ -120,3 +117,7 @@ jobs:
           printf '%s' "$KEY_P8" > "$NOTARY_KEY_PATH"
           scripts/testflight.sh
           rm -f "$NOTARY_KEY_PATH"
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
