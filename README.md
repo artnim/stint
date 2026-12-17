@@ -306,13 +306,13 @@ distribution certificate and profiles), and `MACOS_PROVISIONING_PROFILE_BASE64` 
 `Stint Developer ID` profile, see above).
 
 After the Mac release, a second job uploads the iPhone app, with the watch app and its
-complication inside, to TestFlight via `scripts/testflight.sh`.
+complication inside, to TestFlight via `scripts/testflight.sh`. The build number is the
+commit count, as on the Mac. `scripts/testflight.sh` also runs locally with the Apple ID signed in to Xcode;
+`--no-upload` stops after exporting the `.ipa`.
 
 All workflows run on the self-hosted runner Milliways. It must be on and logged in, with
 XcodeGen installed and a current Xcode selected (`xcode-select`), because App Store Connect
-requires a current SDK. Tests do not run for pull requests from forks. The build number is the commit count, as
-on the Mac. `scripts/testflight.sh` also runs locally with the Apple ID signed in to Xcode;
-`--no-upload` stops after exporting the `.ipa`.
+requires a current SDK. Tests do not run for pull requests from forks.
 
     git tag v0.1.0 && git push origin v0.1.0
 
